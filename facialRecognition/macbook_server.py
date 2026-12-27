@@ -1,5 +1,6 @@
 import cv2
 import numpy as np
+import socket as std_socket
 import zmq
 import time
 import sys
@@ -61,8 +62,25 @@ print("Models loaded successfully")
 # initialize socket and zeromq
 print("Initializing socket and zeromq...")
 ZMQ_TIMEOUT_MS = 3000
-PI_ENDPOINT = "tcp://raspberrypi.local:5555"
+PI_HOST = "raspberrypi.local"
+PI_PORT = 5555
 context = zmq.Context()
+
+
+def resolve_pi_endpoint() -> str:
+    try:
+        infos = std_socket.getaddrinfo(
+            PI_HOST, PI_PORT, std_socket.AF_UNSPEC, std_socket.SOCK_STREAM
+        )
+        # Prefer IPv4 if available, otherwise use IPv6 literal (libzmq stalls on IPv6 mDNS hostnames)
+        infos.sort(key=lambda item: 0 if item[0] == std_socket.AF_INET else 1)
+        family, _, _, _, sockaddr = infos[0]
+        ip = sockaddr[0]
+        if family == std_socket.AF_INET6:
+            return f"tcp://[{ip}]:{PI_PORT}"
+        return f"tcp://{ip}:{PI_PORT}"
+    except OSError:
+        return f"tcp://{PI_HOST}:{PI_PORT}"
 
 
 def create_pi_socket():
@@ -71,7 +89,7 @@ def create_pi_socket():
     sock.setsockopt(zmq.LINGER, 0)
     sock.setsockopt(zmq.RCVTIMEO, ZMQ_TIMEOUT_MS)
     sock.setsockopt(zmq.SNDTIMEO, ZMQ_TIMEOUT_MS)
-    sock.connect(PI_ENDPOINT)
+    sock.connect(resolve_pi_endpoint())
     return sock
 
 
