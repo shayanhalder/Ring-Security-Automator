@@ -14,10 +14,14 @@ export async function notifyOpenClawOtpPrompt(): Promise<void> {
     const agentId = process.env.OPENCLAW_AGENT_ID?.trim() || 'main';
     const sessionKey = process.env.OPENCLAW_SESSION_KEY?.trim() || 'agent:main:main';
 
+    const targetHint = discordUserId
+        ? `kind: "direct" and target: "user:${discordUserId}"`
+        : 'kind: "direct"';
+
     const message = [
         `Ring securityController is waiting for a 6-digit one-time code on stdin in tmux pane "${tmuxTarget}".`,
-        'Reply ONLY with a short DM asking the user for their 6-digit Ring verification code (do not send extra messages or call conversations_turn).',
-        `Once they reply in this DM with the 6-digit code, validate it strictly matches 6 digits and send it to stdin via: tmux send-keys -t "${tmuxTarget}" "<CODE>" C-m.`,
+        `Find the Discord DM conversation (${targetHint}) using conversations_list({ channel: "discord" }), then send a short DM asking for the 6-digit Ring OTP via conversations_send (do not call conversations_turn) and end this turn with NO_REPLY.`,
+        `Once the user replies in this DM with the 6-digit code, validate it strictly matches 6 digits and send it to stdin via: tmux send-keys -t "${tmuxTarget}" "<CODE>" C-m.`,
         'Do not echo passwords or tokens.'
     ].join(' ');
 
@@ -27,16 +31,9 @@ export async function notifyOpenClawOtpPrompt(): Promise<void> {
         agentId,
         sessionKey,
         sessionMode: 'persistent',
+        deliver: false,
         timeoutSeconds: 120,
     };
-
-    if (discordUserId) {
-        payload.deliver = true;
-        payload.channel = 'discord';
-        payload.to = `user:${discordUserId}`;
-    } else {
-        payload.deliver = false;
-    }
 
     const response = await fetch(webhookUrl, {
         method: 'POST',
