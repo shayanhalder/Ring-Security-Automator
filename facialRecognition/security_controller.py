@@ -1,7 +1,7 @@
 import requests
 from setup import SecurityStatus
 
-REQUEST_TIMEOUT = 10
+REQUEST_TIMEOUT = 30
 
 
 class SecurityController:

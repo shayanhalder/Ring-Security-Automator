@@ -106,7 +106,21 @@ export async function login(page: Page, email: string, password: string, loginUR
     await new Promise(resolve => setTimeout(resolve, 2000)); // wait 2 seconds
 }
 
-export async function handleReloginPrompt(page: Page, password: string) {
+export async function handleReloginPrompt(
+    page: Page,
+    password: string,
+    email?: string,
+    loginURL?: string,
+) {
+    if (page.url().includes('ring.com/users/sign_in')) {
+        if (!email || !loginURL) {
+            throw new Error('Redirected to ring.com/users/sign_in, but email or loginURL was not provided');
+        }
+        console.log('Redirected to Ring sign-in page, running full login flow...');
+        await login(page, email, password, loginURL);
+        return;
+    }
+
     const passwordInput = page.frameLocator('iframe[title="Verify your account"]').locator('#password');
     await passwordInput.fill(password);
 
@@ -116,9 +130,12 @@ export async function handleReloginPrompt(page: Page, password: string) {
     await new Promise(resolve => setTimeout(resolve, 2000)); // wait 2 seconds
 }
 
-export async function checkReloginPrompt(page: Page) : Promise<boolean> {
+export async function checkReloginPrompt(page: Page): Promise<boolean> {
+    if (page.url().includes('ring.com/users/sign_in')) {
+        return true;
+    }
+
     const iframeLocator = page.locator('iframe[title="Verify your account"]');
     const iframeCount = await iframeLocator.count();
-    const hasChallengeIframe = iframeCount > 0;
-    return hasChallengeIframe;
+    return iframeCount > 0;
 }

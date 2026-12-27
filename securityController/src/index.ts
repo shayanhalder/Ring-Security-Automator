@@ -27,6 +27,16 @@ const port = 3000;
 
 let page: Page;
 let browser: Browser;
+let pageMutex: Promise<void> = Promise.resolve();
+
+function withPageLock<T>(task: () => Promise<T>): Promise<T> {
+    const run = pageMutex.then(task, task);
+    pageMutex = run.then(
+        () => undefined,
+        () => undefined,
+    );
+    return run;
+}
 
 function getBrowserInitOptions() {
     return forceTestOtp ? { forceTestOtp: true } : undefined;
@@ -45,16 +55,14 @@ app.get('/', async (_req, res) => {
 });
 
 app.post('/arm-security-away', async (_req, res) => {
-    if (!page) {
-        console.error('Page not initialized');
-        return res.status(500).send({
-            'success': false,
-            'message': 'Internal server error: Page object is not initialized' 
-        });
-    }
     try {
-        console.log("Received request to arm security away...")
-        await armSecurityAway(page, password, accountDashboardURL);
+        await withPageLock(async () => {
+            if (!page) {
+                throw new Error('Page object is not initialized');
+            }
+            console.log("Received request to arm security away...");
+            await armSecurityAway(page, password, accountDashboardURL, email, loginURL);
+        });
         return res.status(200).send({
             'success': true,
             'message': 'Armed security away successfully'
@@ -69,16 +77,14 @@ app.post('/arm-security-away', async (_req, res) => {
 });
 
 app.post('/disarm-security', async (_req, res) => {
-    if (!page) {
-        console.error('Page not initialized');
-        return res.status(500).send({
-            'success': false,
-            'message': 'Internal server error: Page object is not initialized'
-        });
-    }
     try {
-        console.log("Received request to disarm security...")
-        await disarmSecurity(page, password, accountDashboardURL);
+        await withPageLock(async () => {
+            if (!page) {
+                throw new Error('Page object is not initialized');
+            }
+            console.log("Received request to disarm security...");
+            await disarmSecurity(page, password, accountDashboardURL, email, loginURL);
+        });
         return res.status(200).send({
             'success': true,
             'message': 'Disarmed security successfully'
@@ -93,16 +99,14 @@ app.post('/disarm-security', async (_req, res) => {
 });
 
 app.post('/arm-security-home', async (_req, res) => {
-    if (!page) {
-        console.error('Page not initialized');
-        return res.status(500).send({
-            'success': false,
-            'message': 'Internal server error: Page object is not initialized'
-        });
-    }
     try {
-        console.log("Received request to arm security home...")
-        await armSecurityHome(page, password, accountDashboardURL);
+        await withPageLock(async () => {
+            if (!page) {
+                throw new Error('Page object is not initialized');
+            }
+            console.log("Received request to arm security home...");
+            await armSecurityHome(page, password, accountDashboardURL, email, loginURL);
+        });
         return res.status(200).send({
             'success': true,
             'message': 'Armed security home successfully'
@@ -117,15 +121,13 @@ app.post('/arm-security-home', async (_req, res) => {
 });
 
 app.get('/get-security-status', async (_req, res) => {
-    if (!page) {
-        console.error('Page not initialized');
-        return res.status(500).send({
-            'success': false,
-            'message': 'Internal server error: Page object is not initialized'
-        });
-    }
     try {
-        const securityStatus = await getSecurityStatus(page, password, accountDashboardURL);
+        const securityStatus = await withPageLock(async () => {
+            if (!page) {
+                throw new Error('Page object is not initialized');
+            }
+            return getSecurityStatus(page, password, accountDashboardURL, email, loginURL);
+        });
         return res.status(200).send({
             'success': true,
             'message': 'Security status retrieved successfully',
@@ -141,25 +143,23 @@ app.get('/get-security-status', async (_req, res) => {
 });
 
 app.post('/restart-browser', async (_req, res) => {
-    if (!browser) {
-        console.error('Browser not initialized');
-        return res.status(500).send({
-            'success': false,
-            'message': 'Internal server error: Browser object is not initialized'
-        });
-    }
     try {
-        await browser.close();
-        const { initialPage, initialBrowser } = await initializeBrowser(
-            accountDashboardURL,
-            loginURL,
-            email,
-            password,
-            headlessMode,
-            getBrowserInitOptions(),
-        );
-        browser = initialBrowser;
-        page = initialPage;
+        await withPageLock(async () => {
+            if (!browser) {
+                throw new Error('Browser object is not initialized');
+            }
+            await browser.close();
+            const { initialPage, initialBrowser } = await initializeBrowser(
+                accountDashboardURL,
+                loginURL,
+                email,
+                password,
+                headlessMode,
+                getBrowserInitOptions(),
+            );
+            browser = initialBrowser;
+            page = initialPage;
+        });
         return res.status(200).send({
             'success': true,
             'message': 'Browser restarted successfully'
@@ -182,17 +182,18 @@ app.listen(port, async () => {
     console.log('Account Dashboard URL:', accountDashboardURL);
 
     try {
-        const { initialPage, initialBrowser } = await initializeBrowser(
-            accountDashboardURL,
-            loginURL,
-            email,
-            password,
-            headlessMode,
-            getBrowserInitOptions(),
-        );
-        browser = initialBrowser;
-        page = initialPage;
-
+        await withPageLock(async () => {
+            const { initialPage, initialBrowser } = await initializeBrowser(
+                accountDashboardURL,
+                loginURL,
+                email,
+                password,
+                headlessMode,
+                getBrowserInitOptions(),
+            );
+            browser = initialBrowser;
+            page = initialPage;
+        });
     } catch (error) {
         console.error('Failed to initialize browser:', error);
     }

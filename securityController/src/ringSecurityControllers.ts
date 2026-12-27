@@ -8,129 +8,191 @@ export enum SecurityStatus {
     UNKNOWN = 'Unknown',
 }
 
-export async function armSecurityAway(page: Page, password: string, accountDashboardURL: string) {
-    const armButton = page.locator('div[aria-label="To arm & set to away mode, press this button."]');
-    await armButton.waitFor();
-    await armButton.click();
-
-    await new Promise(resolve => setTimeout(resolve, 2000));
-
+async function resolveReloginIfNeeded(
+    page: Page,
+    password: string,
+    accountDashboardURL: string,
+    email?: string,
+    loginURL?: string,
+): Promise<boolean> {
     const reloginPrompt = await checkReloginPrompt(page);
-
-    if (reloginPrompt) {
-        console.log('Detecting relogin prompt, handling reauthentication...');
-        await handleReloginPrompt(page, password);
-
-        // after relogging in, check to see if we can navigate to the account dashboard
-
-        await page.goto(accountDashboardURL);
-        await new Promise(resolve => setTimeout(resolve, 2000));
-
-        const currentUrl = page.url();
-        console.log('Current URL after navigation:', currentUrl);
-
+    if (!reloginPrompt) {
+        return false;
     }
 
-    const backToDashboardButton = page.getByRole('button', { name: 'Back to Dashboard' });
+    console.log('Detecting relogin prompt, handling reauthentication...');
+    await handleReloginPrompt(page, password, email, loginURL);
 
-    if (await backToDashboardButton.isVisible({ timeout: 3000 }).catch(() => false)) {
+    // after relogging in, navigate back to the account dashboard
+    await page.goto(accountDashboardURL);
+    await new Promise(resolve => setTimeout(resolve, 2000));
+
+    const currentUrl = page.url();
+    console.log('Current URL after navigation:', currentUrl);
+    return true;
+}
+
+async function clearBlockingModalBeforeClick(
+    page: Page,
+    password: string,
+    accountDashboardURL: string,
+    email?: string,
+    loginURL?: string,
+) {
+    await resolveReloginIfNeeded(page, password, accountDashboardURL, email, loginURL);
+
+    const backdrop = page.locator('div[class*="styled__Backdrop"]').first();
+    if (!(await backdrop.isVisible().catch(() => false))) {
+        return;
+    }
+
+    console.log('Detected modal/backdrop before click, attempting to clear...');
+
+    const dismissSelectors = [
+        'button[data-testid="modal__accept-button"]',
+        'button:has-text("Back to Dashboard")',
+        'div[data-testid="modal__close-button"]',
+        '[role="alertdialog"] [aria-label*="close" i]',
+        '[role="dialog"] button[aria-label*="close" i]',
+        '[role="dialog"] button:has-text("Got it")',
+        '[role="dialog"] button:has-text("Dismiss")',
+    ];
+
+    for (const selector of dismissSelectors) {
+        const btn = page.locator(selector).first();
+        if (await btn.isVisible().catch(() => false)) {
+            await btn.click().catch(() => undefined);
+            await new Promise(resolve => setTimeout(resolve, 500));
+            if (!(await backdrop.isVisible().catch(() => false))) {
+                return;
+            }
+        }
+    }
+
+    await page.keyboard.press('Escape').catch(() => undefined);
+    await new Promise(resolve => setTimeout(resolve, 500));
+
+    if (await backdrop.isVisible().catch(() => false)) {
+        console.log('Modal/backdrop still blocking page, reloading dashboard...');
+        await page.goto(accountDashboardURL);
+        await new Promise(resolve => setTimeout(resolve, 2000));
+        await resolveReloginIfNeeded(page, password, accountDashboardURL, email, loginURL);
+    }
+}
+
+async function dismissBackToDashboardModal(page: Page) {
+    const backToDashboardButton = page.getByRole('button', { name: 'Back to Dashboard' });
+    const isVisible = await backToDashboardButton
+        .waitFor({ state: 'visible', timeout: 3000 })
+        .then(() => true)
+        .catch(() => false);
+
+    if (isVisible) {
         await backToDashboardButton.click();
     } else {
         console.log('Back to dashboard button not found, continuing...');
     }
 }
 
-export async function disarmSecurity(page: Page, password: string, accountDashboardURL: string) {
-    const disarmButton = page.locator('div[aria-label="To disarm your Ring Alarm system, press this button."]');
-    await disarmButton.waitFor();
-    await disarmButton.click();
+async function clickModeButtonWithReloginRetry(
+    page: Page,
+    buttonSelector: string,
+    password: string,
+    accountDashboardURL: string,
+    email?: string,
+    loginURL?: string,
+) {
+    await clearBlockingModalBeforeClick(page, password, accountDashboardURL, email, loginURL);
 
-    // To disarm your Ring Alarm system, press this button.
-
-    await new Promise(resolve => setTimeout(resolve, 2000));
-
-    const reloginPrompt = await checkReloginPrompt(page);
-
-    if (reloginPrompt) {
-        console.log('Detecting relogin prompt, handling reauthentication...');
-        await handleReloginPrompt(page, password);
-
-        // after relogging in, check to see if we can navigate to the account dashboard
-
-        await page.goto(accountDashboardURL);
-        await new Promise(resolve => setTimeout(resolve, 2000));
-
-        const currentUrl = page.url();
-        console.log('Current URL after navigation:', currentUrl);
-
-    }
-
-    const backToDashboardButton = page.getByRole('button', { name: 'Back to Dashboard' });
-    
-    if (await backToDashboardButton.isVisible({ timeout: 3000 }).catch(() => false)) {
-        await backToDashboardButton.click();
-    } else {
-        console.log('Back to dashboard button not found, continuing...');
-    }
-}
-
-export async function armSecurityHome(page: Page, password: string, accountDashboardURL: string) {
-    const armSecurityHomeButton = page.locator('div[aria-label="To arm & set to home mode, press this button."]');
-    await armSecurityHomeButton.waitFor();
-    await armSecurityHomeButton.click();
+    const modeButton = page.locator(buttonSelector);
+    await modeButton.waitFor();
+    await modeButton.click();
 
     await new Promise(resolve => setTimeout(resolve, 2000));
 
-    const reloginPrompt = await checkReloginPrompt(page);
-
-    if (reloginPrompt) {
-        console.log('Detecting relogin prompt, handling reauthentication...');
-        await handleReloginPrompt(page, password);
-
-        // after relogging in, check to see if we can navigate to the account dashboard
-
-        await page.goto(accountDashboardURL);
+    const reloggedIn = await resolveReloginIfNeeded(page, password, accountDashboardURL, email, loginURL);
+    if (reloggedIn) {
+        console.log('Re-authenticated after mode click, retrying mode button click...');
+        await clearBlockingModalBeforeClick(page, password, accountDashboardURL, email, loginURL);
+        await modeButton.waitFor();
+        await modeButton.click();
         await new Promise(resolve => setTimeout(resolve, 2000));
-
-        const currentUrl = page.url();
-        console.log('Current URL after navigation:', currentUrl);
-
+        await resolveReloginIfNeeded(page, password, accountDashboardURL, email, loginURL);
     }
 
-    const backToDashboardButton = page.getByRole('button', { name: 'Back to Dashboard' });
-    
-    if (await backToDashboardButton.isVisible({ timeout: 3000 }).catch(() => false)) {
-        await backToDashboardButton.click();
-    } else {
-        console.log('Back to dashboard button not found, continuing...');
-    }
+    await dismissBackToDashboardModal(page);
+}
+
+export async function armSecurityAway(
+    page: Page,
+    password: string,
+    accountDashboardURL: string,
+    email?: string,
+    loginURL?: string,
+) {
+    await clickModeButtonWithReloginRetry(
+        page,
+        'div[aria-label="To arm & set to away mode, press this button."]',
+        password,
+        accountDashboardURL,
+        email,
+        loginURL,
+    );
+}
+
+export async function disarmSecurity(
+    page: Page,
+    password: string,
+    accountDashboardURL: string,
+    email?: string,
+    loginURL?: string,
+) {
+    await clickModeButtonWithReloginRetry(
+        page,
+        'div[aria-label="To disarm your Ring Alarm system, press this button."]',
+        password,
+        accountDashboardURL,
+        email,
+        loginURL,
+    );
+}
+
+export async function armSecurityHome(
+    page: Page,
+    password: string,
+    accountDashboardURL: string,
+    email?: string,
+    loginURL?: string,
+) {
+    await clickModeButtonWithReloginRetry(
+        page,
+        'div[aria-label="To arm & set to home mode, press this button."]',
+        password,
+        accountDashboardURL,
+        email,
+        loginURL,
+    );
 }
 
 
-export async function getSecurityStatus(page: Page, password: string, accountDashboardURL: string) {
+export async function getSecurityStatus(
+    page: Page,
+    password: string,
+    accountDashboardURL: string,
+    email?: string,
+    loginURL?: string,
+) {
     const securityStatus = page.locator('p#alarm-mode-label');
 
     try {
+        await resolveReloginIfNeeded(page, password, accountDashboardURL, email, loginURL);
         await securityStatus.waitFor();
     } catch {
         console.log('Security status wait timed out, reloading page and running relogin sequence...');
         await page.reload();
         await new Promise(resolve => setTimeout(resolve, 2000));
 
-        const reloginPrompt = await checkReloginPrompt(page);
-
-        if (reloginPrompt) {
-            console.log('Detecting relogin prompt, handling reauthentication...');
-            await handleReloginPrompt(page, password);
-
-            // after relogging in, check to see if we can navigate to the account dashboard
-
-            await page.goto(accountDashboardURL);
-            await new Promise(resolve => setTimeout(resolve, 2000));
-
-            const currentUrl = page.url();
-            console.log('Current URL after navigation:', currentUrl);
-        }
+        await resolveReloginIfNeeded(page, password, accountDashboardURL, email, loginURL);
 
         await securityStatus.waitFor();
     }
