@@ -27,6 +27,9 @@ async function resolveReloginIfNeeded(
     await page.goto(accountDashboardURL);
     await new Promise(resolve => setTimeout(resolve, 2000));
 
+    await page.context().storageState({ path: 'session.json' });
+    console.log('Session saved to session.json');
+
     const currentUrl = page.url();
     console.log('Current URL after navigation:', currentUrl);
     return true;
