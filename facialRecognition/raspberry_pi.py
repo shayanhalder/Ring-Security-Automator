@@ -17,6 +17,7 @@ print(f"Camera streaming at {FRAME_WIDTH}x{FRAME_HEIGHT}")
 
 context = zmq.Context()
 socket = context.socket(zmq.REP)  # reply socket
+socket.setsockopt(zmq.IPV6, 1)  # accept both IPv4 and IPv6 clients
 socket.bind("tcp://*:5555")
 
 while True:

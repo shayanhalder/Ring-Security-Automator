@@ -29,7 +29,8 @@ STREAM_PORT = int(STREAM_PORT)
 STREAM_MAX_WIDTH = 1152
 
 ARM_DELAY = 10
-arm_time = float('inf')
+arm_timer: threading.Timer | None = None
+arm_timer_lock = threading.Lock()
 
 security_transitioning = False
 security_transition_lock = threading.Lock()
@@ -59,9 +60,23 @@ print("Models loaded successfully")
 
 # initialize socket and zeromq
 print("Initializing socket and zeromq...")
+ZMQ_TIMEOUT_MS = 3000
+PI_ENDPOINT = "tcp://raspberrypi.local:5555"
 context = zmq.Context()
-socket = context.socket(zmq.REQ)  # reply socket
-socket.connect("tcp://raspberrypi.local:5555")
+
+
+def create_pi_socket():
+    sock = context.socket(zmq.REQ)
+    sock.setsockopt(zmq.IPV6, 1)
+    sock.setsockopt(zmq.LINGER, 0)
+    sock.setsockopt(zmq.RCVTIMEO, ZMQ_TIMEOUT_MS)
+    sock.setsockopt(zmq.SNDTIMEO, ZMQ_TIMEOUT_MS)
+    sock.connect(PI_ENDPOINT)
+    return sock
+
+
+socket = create_pi_socket()
+pi_connected = True
 
 # server-side state
 
@@ -128,6 +143,33 @@ def request_security_change(action, on_success=None):
 
     threading.Thread(target=run, daemon=True).start()
     return True
+
+
+def cancel_pending_arm():
+    global arm_timer
+    with arm_timer_lock:
+        if arm_timer is not None:
+            arm_timer.cancel()
+            arm_timer = None
+
+
+def schedule_arm_away():
+    global arm_timer
+    with arm_timer_lock:
+        if arm_timer is not None:
+            arm_timer.cancel()
+
+        def fire():
+            global arm_timer
+            with arm_timer_lock:
+                arm_timer = None
+            if not any(authorized_member_state.values()):
+                print("[ALERT]: Arming security")
+                request_security_change(security_controller.arm_security_away)
+
+        arm_timer = threading.Timer(ARM_DELAY, fire)
+        arm_timer.daemon = True
+        arm_timer.start()
 
 def draw_fuzzy_border(frame, color, thickness=14, blur_size=31):
     h, w = frame.shape[:2]
@@ -241,6 +283,7 @@ def arrived():
 
     print(f"[{name}] Arrived")
     authorized_member_state[AuthorizedMembers[name]] = True
+    cancel_pending_arm()
 
     if any(authorized_member_state.values()) and security_controller.get_security_status() == SecurityStatus.AWAY: # if no one is home when we arrive, disarm security
         print("[ALERT]: Disarming security")
@@ -263,8 +306,7 @@ def left():
     authorized_member_state[AuthorizedMembers[name]] = False
 
     if not any(authorized_member_state.values()): # if no one is home, arm security
-        global arm_time
-        arm_time = time.time() + ARM_DELAY
+        schedule_arm_away()
 
     return "ok", 200
     
@@ -352,6 +394,8 @@ def inference_pipeline(frame):
             # print(f"Server: Identified {label} (similarity: {similarity:.2f})")
             
             # handle security disarming
+            if match_found:
+                cancel_pending_arm()
             if match_found and security_controller.get_security_status() == SecurityStatus.AWAY:
                 print("[ALERT]: Disarming security")
 
@@ -377,18 +421,16 @@ def main():
     - 'frame': base64-encoded image
     - 'timestamp': frame timestamp
     """
-    global people_in_house, socket_delay_counter, arm_time
-    
-    if time.time() >= arm_time:
-        print("[ALERT]: Arming security")
-        request_security_change(security_controller.arm_security_away)
-        arm_time = float('inf')
+    global people_in_house, socket_delay_counter, socket, pi_connected
 
     try:
         socket_delay_counter += 1
         socket_delay = time.perf_counter()
         socket.send(b"frame")  # request latest frame
         jpeg_bytes: bytes = socket.recv()
+        if not pi_connected:
+            print("[INFO] Reconnected to Raspberry Pi camera feed")
+            pi_connected = True
         socket_delay = time.perf_counter() - socket_delay
         print(f"Socket delay: {socket_delay:.2f} seconds") if socket_delay_counter % 100 == 0 else None
 
@@ -400,7 +442,15 @@ def main():
             return
 
         inference_pipeline(frame)
-        
+
+    except zmq.ZMQError as e:
+        if pi_connected:
+            print(f"[WARN] Raspberry Pi camera unreachable/timed out ({e}); retrying...")
+            pi_connected = False
+        socket.close()
+        socket = create_pi_socket()
+        time.sleep(0.5)
+        return
     except Exception as e:
         print(f"Server error: {e}")
         return
