@@ -45,7 +45,20 @@ OTP_TIMEOUT_MS=300000         # max wait for reply (5 min default)
 4. Playwright fills the code and completes login.
 5. Fresh cookies are saved to `session.json`.
 
-If Twilio env vars are missing, login falls back to stdin prompt.
+If Twilio env vars are missing, login falls back to stdin prompt (optionally notifying an OpenClaw webhook first—see below).
+
+## OpenClaw OTP Webhook (optional)
+
+When `ENABLE_OPENCLAW_WEBHOOK=true` and `OPENCLAW_WEBHOOK_TOKEN` are set, login sends a `POST` request to OpenClaw's `/hooks/agent` endpoint right before prompting on `stdin`, so Sentry can DM you on Discord for the 6-digit code and inject your reply back into the `security-controller` tmux pane.
+
+```
+ENABLE_OPENCLAW_WEBHOOK=true
+OPENCLAW_WEBHOOK_URL=http://127.0.0.1:18789/hooks/agent
+OPENCLAW_WEBHOOK_TOKEN=<hook-token>
+OPENCLAW_DISCORD_USER_ID=<discord-user-id>
+OPENCLAW_TMUX_TARGET=security-controller:0.0
+OPENCLAW_AGENT_ID=main
+```
 
 ### Cost (approximate)
 

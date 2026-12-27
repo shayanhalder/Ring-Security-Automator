@@ -1,6 +1,7 @@
 import type { Page } from 'playwright';
 import readline from 'readline';
 import { isTwilioOtpEnabled, requestOtpCode } from './twilioOtpService';
+import { isOpenClawWebhookEnabled, notifyOpenClawOtpPrompt } from './openclawOtpWebhook';
 
 async function promptOtpFromStdin(): Promise<string> {
     const rl = readline.createInterface({
@@ -21,7 +22,16 @@ async function resolveOtpCode(): Promise<string> {
         return requestOtpCode();
     }
 
-    console.log('[OTP] Twilio not configured, prompting from stdin');
+    if (isOpenClawWebhookEnabled()) {
+        try {
+            await notifyOpenClawOtpPrompt();
+        } catch (error) {
+            console.warn('[OTP] Failed to notify OpenClaw webhook, falling back to manual stdin:', error);
+        }
+    } else {
+        console.log('[OTP] Twilio/OpenClaw webhook not configured, prompting from stdin');
+    }
+
     return promptOtpFromStdin();
 }
 
