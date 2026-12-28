@@ -140,12 +140,22 @@ export async function handleReloginPrompt(
     await new Promise(resolve => setTimeout(resolve, 2000)); // wait 2 seconds
 }
 
-export async function checkReloginPrompt(page: Page): Promise<boolean> {
+export type ReloginPromptType = 'sign_in' | 'verify_iframe';
+
+export async function getReloginPromptType(page: Page): Promise<ReloginPromptType | null> {
     if (page.url().includes('ring.com/users/sign_in')) {
-        return true;
+        return 'sign_in';
     }
 
     const iframeLocator = page.locator('iframe[title="Verify your account"]');
     const iframeCount = await iframeLocator.count();
-    return iframeCount > 0;
+    if (iframeCount > 0) {
+        return 'verify_iframe';
+    }
+
+    return null;
+}
+
+export async function checkReloginPrompt(page: Page): Promise<boolean> {
+    return (await getReloginPromptType(page)) !== null;
 }
