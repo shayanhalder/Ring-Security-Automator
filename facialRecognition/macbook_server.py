@@ -12,8 +12,11 @@ from setup import setup_yolo, setup_yunet, setup_buffalo, setup_encodings, Track
 from security_controller import SecurityController
 from collections import defaultdict
 from constants import TRIPWIRE_Y, FRAME_HEIGHT
+from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 from dotenv import load_dotenv
 import os
+import re
 
 load_dotenv()
 
@@ -28,6 +31,16 @@ if not STREAM_PORT:
     raise ValueError("PORT environment variable is not set")
 STREAM_PORT = int(STREAM_PORT)
 STREAM_MAX_WIDTH = 1152
+NGINX_ACCESS_LOG_PATH = os.getenv("NGINX_ACCESS_LOG_PATH", "/opt/homebrew/var/log/nginx/access.log")
+PACIFIC_TZ = ZoneInfo("America/Los_Angeles")
+NGINX_ACTIVITY_REQ_RE = re.compile(
+    r'\[(?P<ts>[^\]]+)\]\s+"POST /(?P<action>arrived|left)\s+HTTP/[^"]+"\s+(?P<status>\d{3})\b'
+)
+NGINX_MEMBER_RE = re.compile(r'\bmember="([^"]*)"\s*$')
+MONTH_MAP = {
+    "Jan": 1, "Feb": 2, "Mar": 3, "Apr": 4, "May": 5, "Jun": 6,
+    "Jul": 7, "Aug": 8, "Sep": 9, "Oct": 10, "Nov": 11, "Dec": 12,
+}
 
 ARM_DELAY = 10
 arm_timer: threading.Timer | None = None
@@ -413,34 +426,173 @@ def video_feed():
     return resp
 
 
+def parse_nginx_timestamp(raw_ts: str) -> datetime | None:
+    try:
+        day = int(raw_ts[0:2])
+        month = MONTH_MAP[raw_ts[3:6]]
+        year = int(raw_ts[7:11])
+        hour = int(raw_ts[12:14])
+        minute = int(raw_ts[15:17])
+        second = int(raw_ts[18:20])
+        tz_part = raw_ts[21:].strip()
+        sign = 1 if tz_part[0] == '+' else -1
+        tz_hours = int(tz_part[1:3])
+        tz_mins = int(tz_part[3:5])
+        tz = timezone(timedelta(minutes=sign * (tz_hours * 60 + tz_mins)))
+        return datetime(year, month, day, hour, minute, second, tzinfo=tz)
+    except Exception:
+        try:
+            return datetime.strptime(raw_ts, "%d/%b/%Y:%H:%M:%S %z")
+        except ValueError:
+            return None
+
+
+def parse_pacific_datetime_input(raw_val: str, is_end: bool = False) -> datetime:
+    cleaned = raw_val.strip()
+    dt = datetime.fromisoformat(cleaned)
+    if is_end and len(cleaned) == 16:
+        dt = dt.replace(second=59, microsecond=999999)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=PACIFIC_TZ)
+    return dt.astimezone(timezone.utc)
+
+
+def read_activity_logs(start_utc: datetime | None = None, end_utc: datetime | None = None) -> list[dict]:
+    if not os.path.exists(NGINX_ACCESS_LOG_PATH):
+        return []
+
+    entries = []
+    try:
+        with open(NGINX_ACCESS_LOG_PATH, "r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if "POST /arrived " not in line and "POST /left " not in line:
+                    continue
+                req_match = NGINX_ACTIVITY_REQ_RE.search(line)
+                if not req_match or req_match.group("status") != "200":
+                    continue
+
+                dt = parse_nginx_timestamp(req_match.group("ts"))
+                if dt is None:
+                    continue
+
+                dt_utc = dt.astimezone(timezone.utc)
+                if start_utc is not None and dt_utc < start_utc:
+                    continue
+                if end_utc is not None and dt_utc > end_utc:
+                    continue
+
+                member_match = NGINX_MEMBER_RE.search(line)
+                raw_member = member_match.group(1).strip() if member_match else ""
+                member_name = raw_member if raw_member and raw_member != "-" else "Unknown"
+                action = req_match.group("action")
+
+                dt_pst = dt_utc.astimezone(PACIFIC_TZ)
+                ts_pst = dt_pst.strftime("%Y-%m-%d %I:%M:%S %p %Z")
+                entries.append({
+                    "timestamp_pst": ts_pst,
+                    "epoch_ms": int(dt_utc.timestamp() * 1000),
+                    "name": member_name,
+                    "action": action,
+                    "formatted": f"[{ts_pst}] {member_name} {action}",
+                })
+    except OSError as exc:
+        print(f"[WARN] Failed reading nginx access log: {exc}")
+        return []
+
+    entries.reverse()
+    entries.sort(key=lambda item: item["epoch_ms"], reverse=True)
+    return entries
+
+
+@app.route('/api/activity-logs', methods=['GET'])
+def api_activity_logs():
+    mode = (request.args.get('mode') or 'hours').strip().lower()
+    now_utc = datetime.now(timezone.utc)
+    start_utc: datetime | None = None
+    end_utc: datetime | None = None
+
+    if mode in ('hours', 'days'):
+        raw_value = (request.args.get('value') or ('24' if mode == 'hours' else '7')).strip()
+        try:
+            amount = float(raw_value)
+            if amount <= 0 or amount > 100000:
+                raise ValueError()
+        except ValueError:
+            return jsonify({'error': f'Invalid {mode} value'}), 400
+        delta = timedelta(hours=amount) if mode == 'hours' else timedelta(days=amount)
+        start_utc = now_utc - delta
+    elif mode == 'custom':
+        raw_start = (request.args.get('start') or '').strip()
+        raw_end = (request.args.get('end') or '').strip()
+        try:
+            if raw_start:
+                start_utc = parse_pacific_datetime_input(raw_start, is_end=False)
+            if raw_end:
+                end_utc = parse_pacific_datetime_input(raw_end, is_end=True)
+        except ValueError:
+            return jsonify({'error': 'Invalid start or end date/time format'}), 400
+        if start_utc and end_utc and start_utc > end_utc:
+            return jsonify({'error': 'Start date/time must be before end date/time'}), 400
+    elif mode == 'all':
+        pass
+    else:
+        return jsonify({'error': 'Invalid filter mode'}), 400
+
+    entries = read_activity_logs(start_utc=start_utc, end_utc=end_utc)
+    now_pst = now_utc.astimezone(PACIFIC_TZ)
+    day_ago_pst = (now_utc - timedelta(hours=24)).astimezone(PACIFIC_TZ)
+    resp = jsonify({
+        'entries': entries,
+        'count': len(entries),
+        'server_now_pst': now_pst.strftime('%Y-%m-%dT%H:%M'),
+        'server_day_ago_pst': day_ago_pst.strftime('%Y-%m-%dT%H:%M'),
+    })
+    resp.headers['Cache-Control'] = 'no-store'
+    return resp
+
+
 @app.route('/arrived', methods=['POST'])
 def arrived():
-    name = request.json.get('name')
-    device_id = request.json.get('device_id')
-    if name not in AuthorizedMembers:
+    payload = request.get_json(silent=True) or {}
+    raw_name = payload.get('name')
+    device_id = payload.get('device_id')
+    if not isinstance(raw_name, str):
         return 'error: unauthorized member', 401
-        
-    if device_id != os.getenv(name.upper()):
+    member_key = raw_name.strip().upper()
+    if member_key not in AuthorizedMembers.__members__:
+        return 'error: unauthorized member', 401
+
+    if device_id != os.getenv(member_key):
         return 'error: unauthorized device', 401
 
-    print(f"[{name}] Arrived")
-    set_member_home_state(AuthorizedMembers[name], True)
-    return "ok", 200
+    member = AuthorizedMembers[member_key]
+    print(f"[{member.name}] Arrived")
+    set_member_home_state(member, True)
+    resp = make_response("ok", 200)
+    resp.headers["X-Ring-Member"] = member.value.title()
+    return resp
 
 
 @app.route('/left', methods=['POST'])
 def left():
-    name = request.json.get('name')
-    device_id = request.json.get('device_id')
-    if name not in AuthorizedMembers:
+    payload = request.get_json(silent=True) or {}
+    raw_name = payload.get('name')
+    device_id = payload.get('device_id')
+    if not isinstance(raw_name, str):
         return 'error: unauthorized member', 401
-        
-    if device_id != os.getenv(name.upper()):
+    member_key = raw_name.strip().upper()
+    if member_key not in AuthorizedMembers.__members__:
+        return 'error: unauthorized member', 401
+
+    if device_id != os.getenv(member_key):
         return 'error: unauthorized device', 401
-    
-    print(f"[{name}] Left")
-    set_member_home_state(AuthorizedMembers[name], False)
-    return "ok", 200
+
+    member = AuthorizedMembers[member_key]
+    print(f"[{member.name}] Left")
+    set_member_home_state(member, False)
+    resp = make_response("ok", 200)
+    resp.headers["X-Ring-Member"] = member.value.title()
+    return resp
     
 def start_stream_server():
     lan_ip = get_lan_ip()

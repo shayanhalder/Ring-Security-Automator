@@ -10,8 +10,10 @@
     }
 
     :root {
+      color-scheme: dark;
       --bg: #0f1115;
       --panel: #15181e;
+      --panel-elevated: #1c2029;
       --stage: #0a0c0f;
       --border: #232832;
       --border-subtle: #1d212a;
@@ -21,8 +23,13 @@
       --accent-home: #3b82f6;
       --status-disarmed: #38bdf8;
       --status-armed: #f87171;
+      --status-arrived: #34d399;
       --status-unknown: #9ca3af;
       --track-off: #2a303c;
+    }
+
+    [hidden] {
+      display: none !important;
     }
 
     html, body {
@@ -208,22 +215,256 @@
       min-height: 1.2em;
     }
 
-    .video-stage {
+    /* Right pane: tabs + panels */
+    .main-stage {
       background: var(--stage);
       display: flex;
+      flex-direction: column;
+      padding: 20px 24px 24px;
+      min-width: 0;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    .stage-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      margin-bottom: 16px;
+      flex-shrink: 0;
+    }
+
+    .tab-bar {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 3px;
+    }
+
+    .tab-btn {
+      appearance: none;
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      font-family: inherit;
+      font-size: 0.84375rem;
+      font-weight: 500;
+      padding: 7px 14px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+
+    .tab-btn:hover {
+      color: var(--text);
+    }
+
+    .tab-btn.is-active {
+      background: var(--panel-elevated);
+      color: var(--text);
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+    }
+
+    .tab-btn:focus-visible {
+      outline: 2px solid var(--accent-home);
+      outline-offset: 1px;
+    }
+
+    .tab-panel {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .video-panel {
       align-items: center;
       justify-content: center;
-      padding: 24px;
-      min-width: 0;
     }
 
     .video-frame {
       width: 100%;
       height: 100%;
-      max-height: calc(100vh - 48px);
+      max-height: calc(100vh - 96px);
       object-fit: contain;
       border-radius: 8px;
       display: block;
+    }
+
+    /* Activity Logs tab */
+    .logs-panel {
+      gap: 12px;
+    }
+
+    .logs-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px 14px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 14px;
+      flex-shrink: 0;
+    }
+
+    .filter-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 10px;
+    }
+
+    .filter-group {
+      display: inline-flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .filter-label {
+      font-size: 0.75rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-dim);
+      margin-right: 2px;
+    }
+
+    .filter-unit {
+      font-size: 0.8125rem;
+      color: var(--text-muted);
+    }
+
+    .range-field {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .control-select,
+    .control-input,
+    .refresh-btn {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-family: inherit;
+      font-size: 0.8125rem;
+      height: 32px;
+      padding: 0 10px;
+      transition: border-color 0.15s ease;
+    }
+
+    .control-select:focus,
+    .control-input:focus,
+    .refresh-btn:focus-visible {
+      outline: none;
+      border-color: var(--accent-home);
+    }
+
+    .control-number {
+      width: 76px;
+    }
+
+    .control-datetime {
+      padding: 0 8px;
+    }
+
+    .tz-badge {
+      font-size: 0.75rem;
+      font-weight: 500;
+      color: var(--text-dim);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 3px 6px;
+      user-select: none;
+    }
+
+    .logs-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      margin-left: auto;
+    }
+
+    .logs-meta {
+      font-size: 0.8125rem;
+      color: var(--text-dim);
+      white-space: nowrap;
+    }
+
+    .refresh-btn {
+      background: var(--panel-elevated);
+      cursor: pointer;
+      font-weight: 500;
+      padding: 0 12px;
+    }
+
+    .refresh-btn:hover {
+      border-color: #333a48;
+    }
+
+    .logs-surface {
+      flex: 1;
+      min-height: 0;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow-y: auto;
+      padding: 6px 0;
+    }
+
+    .logs-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      font-size: 0.84375rem;
+      line-height: 1.5;
+    }
+
+    .log-row {
+      padding: 8px 16px;
+      border-bottom: 1px solid var(--border-subtle);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .log-row:last-child {
+      border-bottom: none;
+    }
+
+    .log-ts {
+      color: var(--text-muted);
+    }
+
+    .log-name {
+      color: var(--text);
+      font-weight: 500;
+    }
+
+    .log-action[data-action="arrived"] {
+      color: var(--status-arrived);
+    }
+
+    .log-action[data-action="left"] {
+      color: var(--status-armed);
+    }
+
+    .logs-status {
+      padding: 28px 18px;
+      font-size: 0.875rem;
+      color: var(--text-dim);
+      text-align: center;
+    }
+
+    .logs-status[data-error="true"] {
+      color: var(--status-armed);
     }
 
     @media (max-width: 860px) {
@@ -237,12 +478,19 @@
         padding: 24px 20px;
       }
 
-      .video-stage {
+      .main-stage {
+        height: auto;
+        min-height: 70vh;
+        overflow: visible;
         padding: 16px;
       }
 
       .video-frame {
-        max-height: 70vh;
+        max-height: 68vh;
+      }
+
+      .logs-surface {
+        max-height: 65vh;
       }
     }
   </style>
@@ -290,8 +538,97 @@
       </section>
     </aside>
 
-    <main class="video-stage">
-      <img class="video-frame" src="/video_feed" alt="Live camera feed">
+    <main class="main-stage">
+      <div class="stage-topbar">
+        <div class="tab-bar" role="tablist" aria-label="Dashboard view">
+          <button
+            type="button"
+            class="tab-btn is-active"
+            id="tab-video"
+            role="tab"
+            aria-selected="true"
+            aria-controls="panel-video"
+            data-tab="video"
+          >Video Feed</button>
+          <button
+            type="button"
+            class="tab-btn"
+            id="tab-logs"
+            role="tab"
+            aria-selected="false"
+            aria-controls="panel-logs"
+            data-tab="logs"
+          >Activity Logs</button>
+        </div>
+      </div>
+
+      <section class="tab-panel video-panel" id="panel-video" role="tabpanel" aria-labelledby="tab-video">
+        <img class="video-frame" id="video-frame" src="/video_feed" alt="Live camera feed">
+      </section>
+
+      <section class="tab-panel logs-panel" id="panel-logs" role="tabpanel" aria-labelledby="tab-logs" hidden>
+        <div class="logs-toolbar">
+          <div class="filter-controls">
+            <span class="filter-label">Filter</span>
+            <select id="filter-mode" class="control-select" aria-label="Filter range type">
+              <option value="hours" selected>Past X hours</option>
+              <option value="days">Past X days</option>
+              <option value="custom">Date / time range</option>
+              <option value="all">All time</option>
+            </select>
+
+            <div class="filter-group" id="filter-group-hours">
+              <input
+                type="number"
+                id="filter-hours"
+                class="control-input control-number"
+                min="1"
+                max="8760"
+                step="1"
+                value="24"
+                aria-label="Past hours"
+              >
+              <span class="filter-unit">hours</span>
+            </div>
+
+            <div class="filter-group" id="filter-group-days" hidden>
+              <input
+                type="number"
+                id="filter-days"
+                class="control-input control-number"
+                min="1"
+                max="3650"
+                step="1"
+                value="7"
+                aria-label="Past days"
+              >
+              <span class="filter-unit">days</span>
+            </div>
+
+            <div class="filter-group" id="filter-group-custom" hidden>
+              <label class="range-field">
+                <span class="filter-unit">Start</span>
+                <input type="datetime-local" id="filter-start" class="control-input control-datetime">
+              </label>
+              <label class="range-field">
+                <span class="filter-unit">End</span>
+                <input type="datetime-local" id="filter-end" class="control-input control-datetime">
+              </label>
+              <span class="tz-badge" title="Filtered in Pacific Time">PST</span>
+            </div>
+          </div>
+
+          <div class="logs-actions">
+            <span class="logs-meta" id="logs-meta"></span>
+            <button type="button" class="refresh-btn" id="logs-refresh">Refresh</button>
+          </div>
+        </div>
+
+        <div class="logs-surface">
+          <div class="logs-status" id="logs-status">Loading activity logs...</div>
+          <ul class="logs-list" id="logs-list" hidden></ul>
+        </div>
+      </section>
     </main>
   </div>
 
@@ -301,6 +638,30 @@
       const statusText = document.getElementById("status-text");
       const errorBanner = document.getElementById("error-banner");
       const pendingUpdates = new Set();
+
+      const tabVideo = document.getElementById("tab-video");
+      const tabLogs = document.getElementById("tab-logs");
+      const panelVideo = document.getElementById("panel-video");
+      const panelLogs = document.getElementById("panel-logs");
+
+      const filterMode = document.getElementById("filter-mode");
+      const groupHours = document.getElementById("filter-group-hours");
+      const groupDays = document.getElementById("filter-group-days");
+      const groupCustom = document.getElementById("filter-group-custom");
+      const inputHours = document.getElementById("filter-hours");
+      const inputDays = document.getElementById("filter-days");
+      const inputStart = document.getElementById("filter-start");
+      const inputEnd = document.getElementById("filter-end");
+      const logsMeta = document.getElementById("logs-meta");
+      const logsRefresh = document.getElementById("logs-refresh");
+      const logsStatus = document.getElementById("logs-status");
+      const logsList = document.getElementById("logs-list");
+
+      let activeTab = "video";
+      let serverNowPst = "";
+      let serverDayAgoPst = "";
+      let filterDebounce = null;
+      let logsRequestCounter = 0;
 
       function getTone(status) {
         if (status === "Disarmed") return "disarmed";
@@ -369,7 +730,7 @@
           const updatedState = await response.json();
           pendingUpdates.delete(memberId);
           applyState(updatedState);
-        } catch (err) {
+        } catch (_err) {
           pendingUpdates.delete(memberId);
           setRowUi(memberId, !nextHome);
           errorBanner.textContent = "Could not update state. Please try again.";
@@ -381,6 +742,162 @@
           toggleMember(input);
         });
       });
+
+      function switchTab(nextTab) {
+        activeTab = nextTab;
+        const isVideo = nextTab === "video";
+        tabVideo.classList.toggle("is-active", isVideo);
+        tabVideo.setAttribute("aria-selected", isVideo ? "true" : "false");
+        tabLogs.classList.toggle("is-active", !isVideo);
+        tabLogs.setAttribute("aria-selected", !isVideo ? "true" : "false");
+        panelVideo.hidden = !isVideo;
+        panelLogs.hidden = isVideo;
+
+        if (!isVideo) {
+          loadActivityLogs(false);
+        }
+      }
+
+      tabVideo.addEventListener("click", function () {
+        switchTab("video");
+      });
+
+      tabLogs.addEventListener("click", function () {
+        switchTab("logs");
+      });
+
+      function syncFilterGroups() {
+        const mode = filterMode.value;
+        groupHours.hidden = mode !== "hours";
+        groupDays.hidden = mode !== "days";
+        groupCustom.hidden = mode !== "custom";
+
+        if (mode === "custom" && !inputStart.value && !inputEnd.value) {
+          if (serverDayAgoPst) inputStart.value = serverDayAgoPst;
+          if (serverNowPst) inputEnd.value = serverNowPst;
+        }
+      }
+
+      function buildLogsQuery() {
+        const mode = filterMode.value;
+        const params = new URLSearchParams();
+        params.set("mode", mode);
+
+        if (mode === "hours") {
+          const val = parseFloat(inputHours.value);
+          if (!Number.isFinite(val) || val <= 0) return null;
+          params.set("value", String(val));
+        } else if (mode === "days") {
+          const val = parseFloat(inputDays.value);
+          if (!Number.isFinite(val) || val <= 0) return null;
+          params.set("value", String(val));
+        } else if (mode === "custom") {
+          if (inputStart.value) params.set("start", inputStart.value);
+          if (inputEnd.value) params.set("end", inputEnd.value);
+        }
+        return params.toString();
+      }
+
+      function showLogsMessage(text, isError) {
+        logsList.hidden = true;
+        logsStatus.hidden = false;
+        logsStatus.textContent = text;
+        logsStatus.setAttribute("data-error", isError ? "true" : "false");
+      }
+
+      function renderLogEntries(entries) {
+        logsList.textContent = "";
+        if (!Array.isArray(entries) || entries.length === 0) {
+          showLogsMessage("No /arrived or /left calls in this time window.", false);
+          return;
+        }
+
+        const fragment = document.createDocumentFragment();
+        for (const item of entries) {
+          const li = document.createElement("li");
+          li.className = "log-row";
+
+          const tsSpan = document.createElement("span");
+          tsSpan.className = "log-ts";
+          tsSpan.textContent = "[" + item.timestamp_pst + "]";
+
+          const nameSpan = document.createElement("span");
+          nameSpan.className = "log-name";
+          nameSpan.textContent = item.name;
+
+          const actionSpan = document.createElement("span");
+          actionSpan.className = "log-action";
+          actionSpan.setAttribute("data-action", item.action);
+          actionSpan.textContent = item.action;
+
+          li.appendChild(tsSpan);
+          li.appendChild(document.createTextNode(" "));
+          li.appendChild(nameSpan);
+          li.appendChild(document.createTextNode(" "));
+          li.appendChild(actionSpan);
+          fragment.appendChild(li);
+        }
+
+        logsList.appendChild(fragment);
+        logsStatus.hidden = true;
+        logsList.hidden = false;
+      }
+
+      async function loadActivityLogs(silent) {
+        const query = buildLogsQuery();
+        if (query === null) {
+          logsMeta.textContent = "";
+          showLogsMessage("Enter a positive number to filter logs.", true);
+          return;
+        }
+
+        const reqId = ++logsRequestCounter;
+        if (!silent && logsList.hidden) {
+          showLogsMessage("Loading activity logs...", false);
+        }
+
+        try {
+          const response = await fetch("/api/activity-logs?" + query, { cache: "no-store" });
+          const payload = await response.json().catch(function () { return {}; });
+          if (reqId !== logsRequestCounter) return;
+
+          if (!response.ok) {
+            logsMeta.textContent = "";
+            showLogsMessage(payload.error || "Failed to load activity logs.", true);
+            return;
+          }
+
+          if (payload.server_now_pst) serverNowPst = payload.server_now_pst;
+          if (payload.server_day_ago_pst) serverDayAgoPst = payload.server_day_ago_pst;
+
+          const count = typeof payload.count === "number" ? payload.count : 0;
+          logsMeta.textContent = count + (count === 1 ? " call" : " calls");
+          renderLogEntries(payload.entries || []);
+        } catch (_err) {
+          if (reqId !== logsRequestCounter) return;
+          if (!silent) {
+            showLogsMessage("Could not reach server to load activity logs.", true);
+          }
+        }
+      }
+
+      function scheduleLogsReload() {
+        if (filterDebounce) clearTimeout(filterDebounce);
+        filterDebounce = setTimeout(function () {
+          loadActivityLogs(false);
+        }, 180);
+      }
+
+      filterMode.addEventListener("change", function () {
+        syncFilterGroups();
+        loadActivityLogs(false);
+      });
+
+      inputHours.addEventListener("input", scheduleLogsReload);
+      inputDays.addEventListener("input", scheduleLogsReload);
+      inputStart.addEventListener("change", function () { loadActivityLogs(false); });
+      inputEnd.addEventListener("change", function () { loadActivityLogs(false); });
+      logsRefresh.addEventListener("click", function () { loadActivityLogs(false); });
 
       async function pollState() {
         try {
@@ -394,6 +911,11 @@
       }
 
       setInterval(pollState, 1500);
+      setInterval(function () {
+        if (activeTab === "logs") {
+          loadActivityLogs(true);
+        }
+      }, 10000);
     })();
   </script>
 </body>
