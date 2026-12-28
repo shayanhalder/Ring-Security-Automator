@@ -7,7 +7,7 @@ import sys
 import threading
 import subprocess
 import socket as stdlib_socket
-from flask import Flask, Response, request
+from flask import Flask, Response, jsonify, make_response, render_template, request
 from setup import setup_yolo, setup_yunet, setup_buffalo, setup_encodings, TrackerInfo, SecurityStatus, AuthorizedMembers
 from security_controller import SecurityController
 from collections import defaultdict
@@ -31,7 +31,14 @@ STREAM_MAX_WIDTH = 1152
 
 ARM_DELAY = 10
 arm_timer: threading.Timer | None = None
+arm_deadline: float | None = None
 arm_timer_lock = threading.Lock()
+member_state_lock = threading.Lock()
+
+SECURITY_STATUS_CACHE_TTL = 1.0
+security_status_lock = threading.Lock()
+cached_security_status: SecurityStatus | None = None
+cached_security_status_time = 0.0
 
 security_transitioning = False
 security_transition_lock = threading.Lock()
@@ -138,6 +145,41 @@ def get_lan_ip():
     finally:
         s.close()
 
+def invalidate_security_status_cache():
+    global cached_security_status_time
+    with security_status_lock:
+        cached_security_status_time = 0.0
+
+
+def get_current_security_status(force_refresh: bool = False) -> SecurityStatus | None:
+    global cached_security_status, cached_security_status_time
+    if security_controller.test_mode:
+        return security_controller.get_security_status()
+
+    with security_transition_lock:
+        transitioning = security_transitioning
+
+    now = time.monotonic()
+    with security_status_lock:
+        if transitioning and not force_refresh:
+            return cached_security_status
+        if (
+            not force_refresh
+            and cached_security_status is not None
+            and (now - cached_security_status_time) < SECURITY_STATUS_CACHE_TTL
+        ):
+            return cached_security_status
+
+    status = security_controller.get_security_status()
+    with security_status_lock:
+        if status is not None:
+            cached_security_status = status
+            cached_security_status_time = time.monotonic()
+        elif cached_security_status is None:
+            cached_security_status = SecurityStatus.UNKNOWN
+    return status if status is not None else cached_security_status
+
+
 def request_security_change(action, on_success=None):
     global security_transitioning
 
@@ -151,6 +193,7 @@ def request_security_change(action, on_success=None):
             else:
                 print("[ERROR] Security state change failed")
         finally:
+            invalidate_security_status_cache()
             with security_transition_lock:
                 security_transitioning = False
 
@@ -164,30 +207,79 @@ def request_security_change(action, on_success=None):
 
 
 def cancel_pending_arm():
-    global arm_timer
+    global arm_timer, arm_deadline
     with arm_timer_lock:
         if arm_timer is not None:
             arm_timer.cancel()
             arm_timer = None
+        arm_deadline = None
 
 
 def schedule_arm_away():
-    global arm_timer
+    global arm_timer, arm_deadline
     with arm_timer_lock:
         if arm_timer is not None:
             arm_timer.cancel()
 
         def fire():
-            global arm_timer
+            global arm_timer, arm_deadline
             with arm_timer_lock:
                 arm_timer = None
-            if not any(authorized_member_state.values()):
+                arm_deadline = None
+            with member_state_lock:
+                anyone_home = any(authorized_member_state.values())
+            if not anyone_home and get_current_security_status(force_refresh=True) != SecurityStatus.AWAY:
                 print("[ALERT]: Arming security")
                 request_security_change(security_controller.arm_security_away)
 
+        arm_deadline = time.monotonic() + ARM_DELAY
         arm_timer = threading.Timer(ARM_DELAY, fire)
         arm_timer.daemon = True
         arm_timer.start()
+
+
+def set_member_home_state(member: AuthorizedMembers, is_home: bool):
+    with member_state_lock:
+        authorized_member_state[member] = is_home
+        anyone_home = any(authorized_member_state.values())
+
+    if is_home:
+        cancel_pending_arm()
+        if anyone_home and get_current_security_status() == SecurityStatus.AWAY:
+            print("[ALERT]: Disarming security")
+            request_security_change(security_controller.disarm_security)
+    else:
+        if not anyone_home and get_current_security_status() != SecurityStatus.AWAY:
+            schedule_arm_away()
+
+
+def build_dashboard_state() -> dict:
+    status = get_current_security_status()
+    resolved_status = status if status is not None else SecurityStatus.UNKNOWN
+    with security_transition_lock:
+        transitioning = security_transitioning
+    with arm_timer_lock:
+        pending_seconds = (
+            max(0.0, round(arm_deadline - time.monotonic(), 1))
+            if arm_timer is not None and arm_deadline is not None
+            else None
+        )
+    with member_state_lock:
+        members = [
+            {
+                "id": member.name,
+                "name": member.value.title(),
+                "is_home": bool(authorized_member_state.get(member, False)),
+            }
+            for member in AuthorizedMembers
+        ]
+    return {
+        "security_status": resolved_status.value,
+        "security_status_display": STATUS_DISPLAY.get(resolved_status, "Unknown"),
+        "transitioning": transitioning,
+        "arm_pending_seconds": pending_seconds,
+        "members": members,
+    }
 
 def draw_fuzzy_border(frame, color, thickness=14, blur_size=31):
     h, w = frame.shape[:2]
@@ -205,7 +297,7 @@ def draw_security_overlay(display):
     global spinner_angle
 
     h, w = display.shape[:2]
-    status = security_controller.get_security_status()
+    status = get_current_security_status()
     is_disarmed = status == SecurityStatus.DISARMED
     color = COLOR_DISARMED if is_disarmed else COLOR_ARMED
 
@@ -238,8 +330,9 @@ def draw_security_overlay(display):
 
     line_spacing = int(text_h * 1.4)
     member_y = text_y + line_spacing
-    for member in AuthorizedMembers:
-        is_home = authorized_member_state.get(member, False)
+    with member_state_lock:
+        member_snapshot = [(member, authorized_member_state.get(member, False)) for member in AuthorizedMembers]
+    for member, is_home in member_snapshot:
         member_label = f"{member.value.title()}: {'Home' if is_home else 'Away'}"
         (member_w, _), _ = cv2.getTextSize(member_label, font, scale, thickness)
         member_x = w - margin - member_w
@@ -278,16 +371,47 @@ def generate_mjpeg():
 
 @app.route('/')
 def index():
-    return (
-        '<html><head><title>Face Recognition Stream</title></head>'
-        '<body style="margin:0;background:#111;">'
-        '<img src="/video_feed" style="width:100%;height:100%;">'
-        '</body></html>'
-    )
+    resp = make_response(render_template('index.html', state=build_dashboard_state()))
+    resp.headers['Cache-Control'] = 'no-store'
+    return resp
+
+
+@app.route('/api/state', methods=['GET'])
+def api_state():
+    resp = jsonify(build_dashboard_state())
+    resp.headers['Cache-Control'] = 'no-store'
+    return resp
+
+
+@app.route('/api/member-state', methods=['POST'])
+def api_member_state():
+    payload = request.get_json(silent=True) or {}
+    raw_name = payload.get('name')
+    is_home = payload.get('is_home')
+
+    if not isinstance(raw_name, str) or not isinstance(is_home, bool):
+        return jsonify({'error': 'name (string) and is_home (boolean) are required'}), 400
+
+    member_key = raw_name.strip().upper()
+    try:
+        member = AuthorizedMembers[member_key]
+    except KeyError:
+        return jsonify({'error': 'unauthorized member'}), 400
+
+    print(f"[{member.value}] Manually set to {'Home' if is_home else 'Away'}")
+    set_member_home_state(member, is_home)
+
+    resp = jsonify(build_dashboard_state())
+    resp.headers['Cache-Control'] = 'no-store'
+    return resp
+
 
 @app.route('/video_feed')
 def video_feed():
-    return Response(generate_mjpeg(), mimetype='multipart/x-mixed-replace; boundary=frame')
+    resp = Response(generate_mjpeg(), mimetype='multipart/x-mixed-replace; boundary=frame')
+    resp.headers['Cache-Control'] = 'no-store'
+    return resp
+
 
 @app.route('/arrived', methods=['POST'])
 def arrived():
@@ -300,13 +424,7 @@ def arrived():
         return 'error: unauthorized device', 401
 
     print(f"[{name}] Arrived")
-    authorized_member_state[AuthorizedMembers[name]] = True
-    cancel_pending_arm()
-
-    if any(authorized_member_state.values()) and security_controller.get_security_status() == SecurityStatus.AWAY: # if no one is home when we arrive, disarm security
-        print("[ALERT]: Disarming security")
-        request_security_change(security_controller.disarm_security)
-
+    set_member_home_state(AuthorizedMembers[name], True)
     return "ok", 200
 
 
@@ -321,11 +439,7 @@ def left():
         return 'error: unauthorized device', 401
     
     print(f"[{name}] Left")
-    authorized_member_state[AuthorizedMembers[name]] = False
-
-    if not any(authorized_member_state.values()): # if no one is home, arm security
-        schedule_arm_away()
-
+    set_member_home_state(AuthorizedMembers[name], False)
     return "ok", 200
     
 def start_stream_server():
@@ -414,13 +528,14 @@ def inference_pipeline(frame):
             # handle security disarming
             if match_found:
                 cancel_pending_arm()
-            if match_found and security_controller.get_security_status() == SecurityStatus.AWAY:
+            if match_found and get_current_security_status() == SecurityStatus.AWAY:
                 print("[ALERT]: Disarming security")
 
                 def on_disarm_success():
                     print("[INFO] Security disarmed")
                     if label in AuthorizedMembers:
-                        authorized_member_state[AuthorizedMembers[label]] = True
+                        with member_state_lock:
+                            authorized_member_state[AuthorizedMembers[label]] = True
 
                 request_security_change(security_controller.disarm_security, on_success=on_disarm_success)
     

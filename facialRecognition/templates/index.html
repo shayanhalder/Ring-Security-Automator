@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ring Automation Dashboard</title>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    :root {
+      --bg: #0f1115;
+      --panel: #15181e;
+      --stage: #0a0c0f;
+      --border: #232832;
+      --border-subtle: #1d212a;
+      --text: #f3f4f6;
+      --text-muted: #9aa1ae;
+      --text-dim: #6b7280;
+      --accent-home: #3b82f6;
+      --status-disarmed: #38bdf8;
+      --status-armed: #f87171;
+      --status-unknown: #9ca3af;
+      --track-off: #2a303c;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(310px, 390px) 1fr;
+      min-height: 100vh;
+    }
+
+    .sidebar {
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      padding: 36px 32px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .header-group {
+      margin-bottom: 32px;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 1.375rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      line-height: 1.25;
+      color: var(--text);
+    }
+
+    .subheader {
+      margin: 10px 0 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.9375rem;
+      font-weight: 450;
+      color: var(--text-muted);
+      line-height: 1.4;
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--status-unknown);
+      flex-shrink: 0;
+      transition: background-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .status-dot[data-tone="disarmed"] {
+      background: var(--status-disarmed);
+      box-shadow: 0 0 8px rgba(56, 189, 248, 0.45);
+    }
+
+    .status-dot[data-tone="armed"] {
+      background: var(--status-armed);
+      box-shadow: 0 0 8px rgba(248, 113, 113, 0.45);
+    }
+
+    .status-dot[data-busy="true"] {
+      animation: pulse 1.1s ease-in-out infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+
+    .section-label {
+      margin: 0 0 8px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-dim);
+    }
+
+    .members-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      border-top: 1px solid var(--border-subtle);
+    }
+
+    .member-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 14px 0;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .member-name {
+      font-size: 0.96875rem;
+      font-weight: 500;
+      color: var(--text);
+    }
+
+    .member-controls {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .presence-text {
+      font-size: 0.8125rem;
+      color: var(--text-dim);
+      min-width: 36px;
+      text-align: right;
+      transition: color 0.18s ease;
+      user-select: none;
+    }
+
+    .presence-text[data-home="true"] {
+      color: var(--text-muted);
+    }
+
+    .switch {
+      position: relative;
+      display: inline-block;
+      width: 44px;
+      height: 24px;
+      flex-shrink: 0;
+    }
+
+    .switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+      position: absolute;
+    }
+
+    .slider {
+      position: absolute;
+      inset: 0;
+      cursor: pointer;
+      background-color: var(--track-off);
+      border-radius: 999px;
+      transition: background-color 0.18s ease;
+    }
+
+    .slider::before {
+      content: "";
+      position: absolute;
+      height: 18px;
+      width: 18px;
+      left: 3px;
+      top: 3px;
+      background-color: #ffffff;
+      border-radius: 50%;
+      transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+    }
+
+    .switch input:checked + .slider {
+      background-color: var(--accent-home);
+    }
+
+    .switch input:checked + .slider::before {
+      transform: translateX(20px);
+    }
+
+    .switch input:focus-visible + .slider {
+      outline: 2px solid var(--accent-home);
+      outline-offset: 2px;
+    }
+
+    .error-banner {
+      margin-top: 16px;
+      font-size: 0.8125rem;
+      color: var(--status-armed);
+      min-height: 1.2em;
+    }
+
+    .video-stage {
+      background: var(--stage);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      min-width: 0;
+    }
+
+    .video-frame {
+      width: 100%;
+      height: 100%;
+      max-height: calc(100vh - 48px);
+      object-fit: contain;
+      border-radius: 8px;
+      display: block;
+    }
+
+    @media (max-width: 860px) {
+      .layout {
+        grid-template-columns: 1fr;
+      }
+
+      .sidebar {
+        border-right: none;
+        border-bottom: 1px solid var(--border);
+        padding: 24px 20px;
+      }
+
+      .video-stage {
+        padding: 16px;
+      }
+
+      .video-frame {
+        max-height: 70vh;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <header class="header-group">
+        <h1>Ring Automation Dashboard</h1>
+        <p class="subheader" id="security-subheader" aria-live="polite">
+          <span
+            class="status-dot"
+            id="status-dot"
+            data-tone="{{ 'disarmed' if state.security_status == 'Disarmed' else ('armed' if state.security_status in ['Away', 'Home'] else 'unknown') }}"
+            data-busy="{{ 'true' if state.transitioning or state.arm_pending_seconds is not none else 'false' }}"
+          ></span>
+          <span id="status-text">Ring Status: {{ state.security_status_display }}</span>
+        </p>
+      </header>
+
+      <section aria-label="Authorized members">
+        <p class="section-label">Authorized Members</p>
+        <ul class="members-list" id="members-list">
+          {% for member in state.members %}
+          <li class="member-row" data-member-id="{{ member.id }}">
+            <span class="member-name">{{ member.name }}</span>
+            <div class="member-controls">
+              <span class="presence-text" data-home="{{ 'true' if member.is_home else 'false' }}">
+                {{ 'Home' if member.is_home else 'Away' }}
+              </span>
+              <label class="switch">
+                <input
+                  type="checkbox"
+                  data-member="{{ member.id }}"
+                  aria-label="{{ member.name }} at home"
+                  {% if member.is_home %}checked{% endif %}
+                >
+                <span class="slider"></span>
+              </label>
+            </div>
+          </li>
+          {% endfor %}
+        </ul>
+        <div class="error-banner" id="error-banner" role="status" aria-live="polite"></div>
+      </section>
+    </aside>
+
+    <main class="video-stage">
+      <img class="video-frame" src="/video_feed" alt="Live camera feed">
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const statusDot = document.getElementById("status-dot");
+      const statusText = document.getElementById("status-text");
+      const errorBanner = document.getElementById("error-banner");
+      const pendingUpdates = new Set();
+
+      function getTone(status) {
+        if (status === "Disarmed") return "disarmed";
+        if (status === "Away" || status === "Home") return "armed";
+        return "unknown";
+      }
+
+      function formatSubheader(state) {
+        let label = "Ring Status: " + (state.security_status_display || "Unknown");
+        if (state.transitioning) {
+          label += " (Updating...)";
+        } else if (typeof state.arm_pending_seconds === "number") {
+          label += " (Arming in " + Math.ceil(state.arm_pending_seconds) + "s)";
+        }
+        return label;
+      }
+
+      function setRowUi(memberId, isHome) {
+        const row = document.querySelector('.member-row[data-member-id="' + memberId + '"]');
+        if (!row) return;
+        const input = row.querySelector('input[type="checkbox"]');
+        const label = row.querySelector(".presence-text");
+        if (input && input.checked !== isHome) {
+          input.checked = isHome;
+        }
+        if (label) {
+          label.textContent = isHome ? "Home" : "Away";
+          label.setAttribute("data-home", isHome ? "true" : "false");
+        }
+      }
+
+      function applyState(state) {
+        if (!state) return;
+        statusDot.setAttribute("data-tone", getTone(state.security_status));
+        const busy = Boolean(state.transitioning || typeof state.arm_pending_seconds === "number");
+        statusDot.setAttribute("data-busy", busy ? "true" : "false");
+        statusText.textContent = formatSubheader(state);
+
+        if (Array.isArray(state.members)) {
+          for (const member of state.members) {
+            if (!pendingUpdates.has(member.id)) {
+              setRowUi(member.id, Boolean(member.is_home));
+            }
+          }
+        }
+      }
+
+      async function toggleMember(input) {
+        const memberId = input.getAttribute("data-member");
+        const nextHome = input.checked;
+        pendingUpdates.add(memberId);
+        setRowUi(memberId, nextHome);
+        errorBanner.textContent = "";
+
+        try {
+          const response = await fetch("/api/member-state", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ name: memberId, is_home: nextHome })
+          });
+
+          if (!response.ok) {
+            throw new Error("Failed to update member state");
+          }
+
+          const updatedState = await response.json();
+          pendingUpdates.delete(memberId);
+          applyState(updatedState);
+        } catch (err) {
+          pendingUpdates.delete(memberId);
+          setRowUi(memberId, !nextHome);
+          errorBanner.textContent = "Could not update state. Please try again.";
+        }
+      }
+
+      document.querySelectorAll('#members-list input[type="checkbox"]').forEach(function (input) {
+        input.addEventListener("change", function () {
+          toggleMember(input);
+        });
+      });
+
+      async function pollState() {
+        try {
+          const response = await fetch("/api/state", { cache: "no-store" });
+          if (!response.ok) return;
+          const state = await response.json();
+          applyState(state);
+        } catch (_err) {
+          // Ignore transient polling errors
+        }
+      }
+
+      setInterval(pollState, 1500);
+    })();
+  </script>
+</body>
+</html>
