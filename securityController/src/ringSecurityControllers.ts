@@ -130,7 +130,7 @@ async function clearBlockingModalBeforeClick(
 async function dismissBackToDashboardModal(page: Page) {
     const backToDashboardButton = page.getByRole('button', { name: 'Back to Dashboard' });
     const isVisible = await backToDashboardButton
-        .waitFor({ state: 'visible', timeout: 3000 })
+        .waitFor({ state: 'visible', timeout: 30000 })
         .then(() => true)
         .catch(() => false);
 
@@ -160,7 +160,7 @@ async function clickModeButtonWithReloginRetry(
     }
 
     const modeButton = page.locator(buttonSelector);
-    await modeButton.waitFor();
+    await modeButton.waitFor({ timeout: 30000 });
     await modeButton.click();
 
     await new Promise(resolve => setTimeout(resolve, 2000));
@@ -183,7 +183,7 @@ async function clickModeButtonWithReloginRetry(
             }
         } else {
             console.log('Re-authenticated after mode click, retrying mode button click...');
-            await modeButton.waitFor();
+            await modeButton.waitFor({ timeout: 30000 });
             await modeButton.click();
             await new Promise(resolve => setTimeout(resolve, 2000));
             await resolveReloginIfNeeded(page, password, accountDashboardURL, email, loginURL);
