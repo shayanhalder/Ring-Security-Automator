@@ -17,8 +17,22 @@ from zoneinfo import ZoneInfo
 from dotenv import load_dotenv
 import os
 import re
+import logging
 
 load_dotenv()
+
+# Configure logging with PST timestamps
+PST_TZ = ZoneInfo("America/Los_Angeles")
+logging.Formatter.converter = lambda *args: datetime.now(PST_TZ).timetuple()
+logging.Formatter.formatTime = lambda self, datefmt, *args: datetime.fromtimestamp(
+    self.converter(*args)[0] if len(args) == 0 else time.mktime(args), PST_TZ
+).strftime(datefmt or '%Y-%m-%d %I:%M:%S %p %Z')
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s [%(levelname)s] %(message)s',
+    datefmt='%Y-%m-%d %I:%M:%S %p %Z'
+)
+logger = logging.getLogger(__name__)
 
 NETWORK_ID = "192.168.68"
 AUTHORIZED_IPS = [
@@ -72,15 +86,15 @@ frame_lock = threading.Lock()
 app = Flask(__name__)
 
 # initialize models
-print("Loading computer vision models on server...")
+logger.info("Loading computer vision models on server...")
 yolo = setup_yolo()
 face_detector = setup_yunet()
 face_identifier = setup_buffalo()
 embeddings, names = setup_encodings()
-print("Models loaded successfully")
+logger.info("Models loaded successfully")
 
 # initialize socket and zeromq
-print("Initializing socket and zeromq...")
+logger.info("Initializing socket and zeromq...")
 ZMQ_TIMEOUT_MS = 3000
 PI_HOST = "raspberrypi.local"
 PI_PORT = 5555
@@ -130,7 +144,7 @@ if "-p" in sys.argv or "--people" in sys.argv:
     except IndexError:
         initial_home_people = []
 
-    print(f"Names: {initial_home_people}")
+    logger.info(f"Names: {initial_home_people}")
     for name in initial_home_people:
         if not name:
             continue
@@ -139,9 +153,9 @@ if "-p" in sys.argv or "--people" in sys.argv:
         if name in AuthorizedMembers:
             authorized_member_state[AuthorizedMembers[name]] = True
         else:
-            print(f"Warning: '{name}' is not an authorized member")
+            logger.warning(f"'{name}' is not an authorized member")
 
-print(f"Authorized members: {authorized_member_state}")
+logger.info(f"Authorized members: {authorized_member_state}")
 test_mode = "-t" in sys.argv or "--test" in sys.argv # test mode True means we won't actually arm/disarm security
 show_fps_mode = "-f" in sys.argv or "--fps" in sys.argv # show fps mode True means we will show the fps in the terminal
 security_controller = SecurityController(test_mode=test_mode)
@@ -204,7 +218,7 @@ def request_security_change(action, on_success=None):
                 if on_success:
                     on_success()
             else:
-                print("[ERROR] Security state change failed")
+                logger.error("Security state change failed")
         finally:
             invalidate_security_status_cache()
             with security_transition_lock:
@@ -242,7 +256,7 @@ def schedule_arm_away():
             with member_state_lock:
                 anyone_home = any(authorized_member_state.values())
             if not anyone_home and get_current_security_status(force_refresh=True) != SecurityStatus.AWAY:
-                print("[ALERT]: Arming security")
+                logger.info("[ALERT]: Arming security")
                 request_security_change(security_controller.arm_security_away)
 
         arm_deadline = time.monotonic() + ARM_DELAY
@@ -259,7 +273,7 @@ def set_member_home_state(member: AuthorizedMembers, is_home: bool):
     if is_home:
         cancel_pending_arm()
         if anyone_home and get_current_security_status() == SecurityStatus.AWAY:
-            print("[ALERT]: Disarming security")
+            logger.info("[ALERT]: Disarming security")
             request_security_change(security_controller.disarm_security)
     else:
         if not anyone_home and get_current_security_status() != SecurityStatus.AWAY:
@@ -411,7 +425,7 @@ def api_member_state():
     except KeyError:
         return jsonify({'error': 'unauthorized member'}), 400
 
-    print(f"[{member.value}] Manually set to {'Home' if is_home else 'Away'}")
+    logger.info(f"[{member.value}] Manually set to {'Home' if is_home else 'Away'}")
     set_member_home_state(member, is_home)
 
     resp = jsonify(build_dashboard_state())
@@ -496,7 +510,7 @@ def read_activity_logs(start_utc: datetime | None = None, end_utc: datetime | No
                     "formatted": f"[{ts_pst}] {member_name} {action}",
                 })
     except OSError as exc:
-        print(f"[WARN] Failed reading nginx access log: {exc}")
+        logger.warning(f"Failed reading nginx access log: {exc}")
         return []
 
     entries.reverse()
@@ -566,7 +580,7 @@ def arrived():
         return 'error: unauthorized device', 401
 
     member = AuthorizedMembers[member_key]
-    print(f"[{member.name}] Arrived")
+    logger.info(f"[{member.name}] Arrived")
     set_member_home_state(member, True)
     resp = make_response("ok", 200)
     resp.headers["X-Ring-Member"] = member.value.title()
@@ -588,7 +602,7 @@ def left():
         return 'error: unauthorized device', 401
 
     member = AuthorizedMembers[member_key]
-    print(f"[{member.name}] Left")
+    logger.info(f"[{member.name}] Left")
     set_member_home_state(member, False)
     resp = make_response("ok", 200)
     resp.headers["X-Ring-Member"] = member.value.title()
@@ -596,7 +610,7 @@ def left():
     
 def start_stream_server():
     lan_ip = get_lan_ip()
-    print(f"Live stream available at http://{lan_ip}:{STREAM_PORT}")
+    logger.info(f"Live stream available at http://{lan_ip}:{STREAM_PORT}")
     app.run(host='0.0.0.0', port=STREAM_PORT, debug=False, threaded=True, use_reloader=False)
 
 
@@ -681,10 +695,10 @@ def inference_pipeline(frame):
             if match_found:
                 cancel_pending_arm()
             if match_found and get_current_security_status() == SecurityStatus.AWAY:
-                print("[ALERT]: Disarming security")
+                logger.info("[ALERT]: Disarming security")
 
                 def on_disarm_success():
-                    print("[INFO] Security disarmed")
+                    logger.info("Security disarmed")
                     if label in AuthorizedMembers:
                         with member_state_lock:
                             authorized_member_state[AuthorizedMembers[label]] = True
@@ -714,30 +728,28 @@ def main():
         socket.send(b"frame")  # request latest frame
         jpeg_bytes: bytes = socket.recv()
         if not pi_connected:
-            print("[INFO] Reconnected to Raspberry Pi camera feed")
+            logger.info("Reconnected to Raspberry Pi camera feed")
             pi_connected = True
-        socket_delay = time.perf_counter() - socket_delay
-        print(f"Socket delay: {socket_delay:.2f} seconds") if socket_delay_counter % 100 == 0 else None
 
         frame: np.ndarray | None = cv2.imdecode(np.frombuffer(jpeg_bytes, np.uint8), cv2.IMREAD_COLOR)
         frame: np.ndarray | None = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB) if frame is not None else None
 
         if frame is None:
-            print("Failed to decode frame")
+            logger.error("Failed to decode frame")
             return
 
         inference_pipeline(frame)
 
     except zmq.ZMQError as e:
         if pi_connected:
-            print(f"[WARN] Raspberry Pi camera unreachable/timed out ({e}); retrying...")
+            logger.warning(f"Raspberry Pi camera unreachable/timed out ({e}); retrying...")
             pi_connected = False
         socket.close()
         socket = create_pi_socket()
         time.sleep(0.5)
         return
     except Exception as e:
-        print(f"Server error: {e}")
+        logger.error(f"Server error: {e}")
         return
 
 
@@ -754,6 +766,6 @@ if __name__ == '__main__':
         elapsed = time.perf_counter() - t0
         if show_fps_mode and elapsed >= 10.0:
             fps = frames / elapsed
-            print(f"Effective FPS: {fps:.2f}") if show_fps_mode else None
+            logger.info(f"Effective FPS: {fps:.2f}")
             frames = 0
             t0 = time.perf_counter()
