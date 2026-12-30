@@ -248,39 +248,49 @@ export async function armSecurityHome(
 }
 
 
+export async function reloadDashboardTab(
+    page: Page,
+    password: string,
+    accountDashboardURL: string,
+    email?: string,
+    loginURL?: string,
+): Promise<SecurityStatus> {
+    await page.goto(accountDashboardURL);
+    await new Promise(resolve => setTimeout(resolve, 2000));
+
+    await clearBlockingModalBeforeClick(page, password, accountDashboardURL, email, loginURL);
+
+    const status = await waitForDashboardAlarmStatus(page, {
+        waitIfHidden: true,
+        timeoutMs: 30000,
+    });
+
+    if (!page.url().includes('ring.com/users/sign_in')) {
+        await page.context().storageState({ path: 'session.json' });
+    }
+
+    return status;
+}
+
 export async function getSecurityStatus(
     page: Page,
     password: string,
     accountDashboardURL: string,
     email?: string,
     loginURL?: string,
-) {
-    const securityStatus = page.locator('p#alarm-mode-label');
+): Promise<SecurityStatus> {
+    await resolveReloginIfNeeded(page, password, accountDashboardURL, email, loginURL);
+    const status = await waitForDashboardAlarmStatus(page, {
+        waitIfHidden: true,
+        timeoutMs: 10000,
+    });
 
-    try {
-        await resolveReloginIfNeeded(page, password, accountDashboardURL, email, loginURL);
-        await securityStatus.waitFor();
-    } catch {
-        console.log('Security status wait timed out, reloading page and running relogin sequence...');
-        await page.reload();
-        await new Promise(resolve => setTimeout(resolve, 2000));
-
-        await resolveReloginIfNeeded(page, password, accountDashboardURL, email, loginURL);
-
-        await securityStatus.waitFor();
+    if (status !== SecurityStatus.UNKNOWN) {
+        return status;
     }
 
-    const securityStatusText = await securityStatus.textContent();
-
-    if (securityStatusText === SecurityStatus.AWAY) {
-        return SecurityStatus.AWAY;
-    } else if (securityStatusText === SecurityStatus.DISARMED) {
-        return SecurityStatus.DISARMED;
-    } else if (securityStatusText === SecurityStatus.HOME) {
-        return SecurityStatus.HOME;
-    } else {
-        return SecurityStatus.UNKNOWN;
-    }
+    console.log('Security status unavailable or stuck connecting, reloading dashboard and running relogin sequence...');
+    return reloadDashboardTab(page, password, accountDashboardURL, email, loginURL);
 }
 
 
