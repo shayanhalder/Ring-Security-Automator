@@ -1,11 +1,11 @@
 flask
+requests
 numpy>=1.24.0
-scipy>=1.10.0
 opencv-python>=4.9.0.80
-opencv-contrib-python>=4.9.0.80
-Pillow>=10.0.0
 ultralytics
+ncnn
+lap>=0.5.12
 onnxruntime>=1.18.0
 insightface>=0.7.3
-zmq
+pyzmq
 python-dotenv

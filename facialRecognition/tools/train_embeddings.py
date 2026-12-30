@@ -38,5 +38,5 @@ for person_name in os.listdir(known_faces_dir):
         print(f"[INFO] Encoded {person_name} with {len(embeddings)} images")
 
 # Save encodings
-np.save("face_encodings.npy", encodings)
-print("[INFO] Saved embeddings to face_encodings.npy")
+np.save("assets/face_encodings.npy", encodings)
+print("[INFO] Saved embeddings to assets/face_encodings.npy")

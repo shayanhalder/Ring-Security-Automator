@@ -23,7 +23,7 @@ class SecurityStatus(Enum):
     UNKNOWN = "Unknown"
 
 def setup_yolo():
-    optimized_model = YOLO("yolo11n_ncnn_model")
+    optimized_model = YOLO("models/yolo11n_ncnn_model")
     return optimized_model
 
 def setup_yunet():
@@ -47,7 +47,7 @@ def setup_buffalo():
     return buffalo
     
 def setup_encodings():
-    encodings = np.load("face_encodings.npy", allow_pickle=True).item()
+    encodings = np.load("assets/face_encodings.npy", allow_pickle=True).item()
     names = list(name.upper() for name in encodings.keys())
     embeddings = np.array(list(encodings.values()))
     
