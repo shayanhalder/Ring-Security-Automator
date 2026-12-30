@@ -23,15 +23,25 @@ load_dotenv()
 
 # Configure logging with PST timestamps
 PST_TZ = ZoneInfo("America/Los_Angeles")
-logging.Formatter.converter = lambda *args: datetime.now(PST_TZ).timetuple()
-logging.Formatter.formatTime = lambda self, datefmt, *args: datetime.fromtimestamp(
-    self.converter(*args)[0] if len(args) == 0 else time.mktime(args), PST_TZ
-).strftime(datefmt or '%Y-%m-%d %I:%M:%S %p %Z')
+
+class PSTFormatter(logging.Formatter):
+    """Formatter that renders log timestamps in PST regardless of system timezone."""
+
+    def formatTime(self, record, datefmt=None):
+        dt = datetime.fromtimestamp(record.created, PST_TZ)
+        return dt.strftime(datefmt or self.datefmt or '%Y-%m-%d %I:%M:%S %p %Z')
+
 logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s [%(levelname)s] %(message)s',
-    datefmt='%Y-%m-%d %I:%M:%S %p %Z'
+    datefmt='%Y-%m-%d %I:%M:%S %p %Z',
 )
+# Attach the PST formatter to the root logger's handler created by basicConfig
+for _handler in logging.getLogger().handlers:
+    _handler.setFormatter(PSTFormatter(
+        fmt='%(asctime)s [%(levelname)s] %(message)s',
+        datefmt='%Y-%m-%d %I:%M:%S %p %Z',
+    ))
 logger = logging.getLogger(__name__)
 
 NETWORK_ID = "192.168.68"
