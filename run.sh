@@ -18,8 +18,8 @@ tmux send-keys "npm run start -- ${FORCE_TEST_OTP}" C-m
 CRON_JOB="15 3 * * * /usr/bin/curl -X POST http://localhost:3000/restart-browser >/tmp/ring-restart.log 2>&1"
 ( crontab -l 2>/dev/null | grep -F -q "$CRON_JOB" ) || ( crontab -l 2>/dev/null; echo "$CRON_JOB" ) | crontab -
 
-cd ../facialRecognition
-source venv/bin/activate
-pip install -r server-requirements.txt
+cd ../facialRecognition/server
+source ../venv/bin/activate
+pip install -r macbook-server-requirements.txt
 tmux new-session -d "facial-recognition"
-tmux send-keys "python main.py" C-m
+tmux send-keys "../venv/bin/python macbook_server.py" C-m
