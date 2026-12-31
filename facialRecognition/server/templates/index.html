@@ -841,6 +841,9 @@
           li.appendChild(nameSpan);
           li.appendChild(document.createTextNode(" "));
           li.appendChild(actionSpan);
+          if (item.note) {
+            li.appendChild(document.createTextNode(" (" + item.note + ")"));
+          }
           fragment.appendChild(li);
         }
 

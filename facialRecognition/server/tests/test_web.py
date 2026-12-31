@@ -7,8 +7,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from activity_log import read_activity_logs
+from event_log import ManualOverrideLog, RingStatusLog
 from overlay import FrameStream
-from ring_log import RingStatusLog
 from security_controller import SecurityController
 from security_manager import SecurityManager
 from security_types import AuthorizedMembers as M, SecurityStatus as S
@@ -22,7 +22,10 @@ class WebTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.ring_log_path = Path(tmp.name) / "logs" / "ring.jsonl"
         self.ring_log = RingStatusLog(self.ring_log_path)
-        self.client = create_app(self.security, FrameStream(), self.ring_log).test_client()
+        self.override_log = ManualOverrideLog(Path(tmp.name) / "logs" / "overrides.jsonl")
+        self.client = create_app(
+            self.security, FrameStream(), self.ring_log, self.override_log
+        ).test_client()
 
     def tearDown(self):
         with self.security._lock:
@@ -90,6 +93,16 @@ class WebTest(unittest.TestCase):
         self.assertEqual([e['name'] for e in body['entries']], ['Shayan', 'Ring', 'Shayan'])
         self.assertEqual(body['count'], 3)
         self.assertEqual(body['entries'][1]['formatted'], '[2026-12-30 11:00:00 AM PST] Ring armed away')
+
+    def test_only_dashboard_changes_are_logged_as_manual_overrides(self):
+        self.client.post('/api/member-state', json={'name': 'SOHINI', 'is_home': True})
+        self.client.post('/api/member-state', json={'name': 'SOHINI', 'is_home': False})
+        self.client.post('/api/member-state', json={'name': 'nobody', 'is_home': True})
+        self.client.post('/arrived', json={'name': 'shayan'})
+        with patch('web.read_activity_logs', return_value=[]):
+            entries = self.client.get('/api/activity-logs').json['entries']
+        self.assertEqual([e['formatted'].split('] ')[1] for e in entries],
+                         ['Sohini left (manual override)', 'Sohini arrived (manual override)'])
 
     def test_activity_log_parsing(self):
         line = '1.1.1.1 - - [{}] "POST /{} HTTP/1.1" {} 2 "-" "-" member="{}"\n'

@@ -64,14 +64,15 @@ def in_range(dt: datetime, start_utc: datetime | None, end_utc: datetime | None)
     return (start_utc is None or dt >= start_utc) and (end_utc is None or dt <= end_utc)
 
 
-def make_entry(dt: datetime, name: str, action: str) -> dict:
+def make_entry(dt: datetime, name: str, action: str, note: str = "") -> dict:
     timestamp = dt.astimezone(PACIFIC_TZ).strftime("%Y-%m-%d %I:%M:%S %p %Z")
     return {
         "timestamp_pst": timestamp,
         "epoch_ms": int(dt.timestamp() * 1000),
         "name": name,
         "action": action,
-        "formatted": f"[{timestamp}] {name} {action}",
+        "note": note,
+        "formatted": f"[{timestamp}] {name} {action}" + (f" ({note})" if note else ""),
     }
 
 
