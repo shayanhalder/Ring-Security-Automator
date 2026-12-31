@@ -7,6 +7,7 @@ from flask import Flask, Response, jsonify, make_response, render_template, requ
 from activity_log import parse_pacific_datetime, read_activity_logs
 from config import PACIFIC_TZ
 from overlay import FrameStream
+from ring_log import RingStatusLog
 from security_manager import SecurityManager
 from security_types import STATUS_DISPLAY, AuthorizedMembers
 
@@ -54,7 +55,7 @@ def parse_log_range(args, now_utc: datetime) -> tuple[datetime | None, datetime 
     raise ValueError('Invalid filter mode')
 
 
-def create_app(security: SecurityManager, stream: FrameStream) -> Flask:
+def create_app(security: SecurityManager, stream: FrameStream, ring_log: RingStatusLog) -> Flask:
     app = Flask(__name__)
 
     def dashboard_state() -> dict:
@@ -116,7 +117,8 @@ def create_app(security: SecurityManager, stream: FrameStream) -> Flask:
         except ValueError as e:
             return jsonify({'error': str(e)}), 400
 
-        entries = read_activity_logs(start_utc, end_utc)
+        entries = read_activity_logs(start_utc, end_utc) + ring_log.read(start_utc, end_utc)
+        entries.sort(key=lambda entry: entry['epoch_ms'], reverse=True)
         day_ago = now_utc - timedelta(hours=24)
         return jsonify({
             'entries': entries,

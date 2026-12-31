@@ -34,8 +34,10 @@ class SecurityManager:
     state and is never held during a controller call, because those can take up to 30 seconds.
     """
 
-    def __init__(self, controller, members_home=(), arm_delay: float = ARM_DELAY):
+    def __init__(self, controller, members_home=(), arm_delay: float = ARM_DELAY,
+                 on_status: Callable[[SecurityStatus], None] | None = None):
         self._controller = controller
+        self._on_status = on_status  # called with every status read from Ring, in order
         self._arm_delay = arm_delay
         self._lock = threading.RLock()
         self._home = {member: member in members_home for member in AuthorizedMembers}
@@ -48,6 +50,8 @@ class SecurityManager:
 
         self._cached_status: SecurityStatus | None = None
         self._cached_status_time: float | None = None  # None forces a refresh
+        self._reads_started = 0
+        self._last_read_reported = 0
 
     # --- events ---
 
@@ -94,12 +98,18 @@ class SecurityManager:
                     and time.monotonic() - self._cached_status_time < STATUS_CACHE_TTL
                 ):
                     return self._cached_status
+            self._reads_started += 1
+            read_id = self._reads_started
 
         status = self._controller.get_security_status()
         with self._lock:
             if status is not None:
                 self._cached_status = status
                 self._cached_status_time = time.monotonic()
+                # Skip a slow read that a newer one has overtaken; its status may be outdated.
+                if self._on_status and read_id > self._last_read_reported:
+                    self._last_read_reported = read_id
+                    self._on_status(status)
             elif self._cached_status is None:
                 self._cached_status = SecurityStatus.UNKNOWN
             return self._cached_status

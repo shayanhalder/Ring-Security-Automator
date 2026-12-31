@@ -1,20 +1,28 @@
 """Run from server/: ../venv/bin/python -m unittest"""
+import json
 import tempfile
 import unittest
 from datetime import datetime, timezone
+from pathlib import Path
+from unittest.mock import patch
 
 from activity_log import read_activity_logs
 from overlay import FrameStream
+from ring_log import RingStatusLog
 from security_controller import SecurityController
 from security_manager import SecurityManager
-from security_types import AuthorizedMembers as M
+from security_types import AuthorizedMembers as M, SecurityStatus as S
 from web import create_app
 
 
 class WebTest(unittest.TestCase):
     def setUp(self):
         self.security = SecurityManager(SecurityController(test_mode=True), members_home=[M.SHAYAN])
-        self.client = create_app(self.security, FrameStream()).test_client()
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ring_log_path = Path(tmp.name) / "logs" / "ring.jsonl"
+        self.ring_log = RingStatusLog(self.ring_log_path)
+        self.client = create_app(self.security, FrameStream(), self.ring_log).test_client()
 
     def tearDown(self):
         with self.security._lock:
@@ -60,6 +68,28 @@ class WebTest(unittest.TestCase):
         for query in ('mode=x', 'mode=hours&value=0', 'mode=days&value=nan', 'mode=custom&start=x',
                       'mode=custom&start=2026-02-01T00:00&end=2026-01-01T00:00'):
             self.assertEqual(self.client.get('/api/activity-logs?' + query).status_code, 400, query)
+
+    def test_ring_log_keeps_only_changes_across_restarts(self):
+        for status in (S.DISARMED, S.DISARMED, S.UNKNOWN, S.DISARMED, S.AWAY):
+            self.ring_log.record(status)
+        with open(self.ring_log_path, "a") as f:
+            f.write('{"epoch_ms": 17\n')  # damaged line
+        restarted = RingStatusLog(self.ring_log_path)
+        restarted.record(S.AWAY)
+        restarted.record(S.HOME)
+        self.assertEqual([e['action'] for e in restarted.read()], ['armed home', 'armed away', 'disarmed'])
+
+    def test_activity_log_merges_ring_changes_by_time(self):
+        def ms(hour):
+            return int(datetime(2026, 12, 30, hour, tzinfo=timezone.utc).timestamp() * 1000)
+        self.ring_log_path.parent.mkdir()
+        self.ring_log_path.write_text(json.dumps({"epoch_ms": ms(19), "status": "Away"}) + "\n")
+        members = [{"epoch_ms": ms(20), "name": "Shayan"}, {"epoch_ms": ms(18), "name": "Shayan"}]
+        with patch('web.read_activity_logs', return_value=members):
+            body = self.client.get('/api/activity-logs?mode=all').json
+        self.assertEqual([e['name'] for e in body['entries']], ['Shayan', 'Ring', 'Shayan'])
+        self.assertEqual(body['count'], 3)
+        self.assertEqual(body['entries'][1]['formatted'], '[2026-12-30 11:00:00 AM PST] Ring armed away')
 
     def test_activity_log_parsing(self):
         line = '1.1.1.1 - - [{}] "POST /{} HTTP/1.1" {} 2 "-" "-" member="{}"\n'

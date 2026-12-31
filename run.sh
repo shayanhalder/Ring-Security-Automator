@@ -20,6 +20,6 @@ CRON_JOB="15 3 * * * /usr/bin/curl -X POST http://localhost:3000/restart-browser
 
 cd ../facialRecognition/server
 source ../venv/bin/activate
-pip install -r macbook-server-requirements.txt
+pip install -r requirements.txt
 tmux new-session -d "facial-recognition"
 tmux send-keys "../venv/bin/python macbook_server.py" C-m

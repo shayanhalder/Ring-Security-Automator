@@ -131,6 +131,20 @@ class SecurityManagerTest(unittest.TestCase):
         self.assertEqual(self.ctl.calls, [])
         self.assertSettles(S.AWAY, [S.AWAY])
 
+    def test_reports_status_reads_but_not_overtaken_ones(self):
+        seen = []
+        self.make(S.AWAY)
+        self.mgr._on_status = seen.append
+
+        def newer_read():
+            self.ctl.status = S.DISARMED
+            self.mgr.get_status()
+            self.ctl.status = S.AWAY  # what the older, slower read returns
+
+        self.ctl.on_status = newer_read
+        self.mgr.get_status()
+        self.assertEqual(seen, [S.DISARMED])
+
     def test_face_without_countdown_does_not_start_one(self):
         self.make(S.DISARMED)
         self.mgr.face_recognized("SHAYAN")

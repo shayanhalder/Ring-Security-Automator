@@ -50,14 +50,21 @@ def _parse_line(line: str, start_utc: datetime | None, end_utc: datetime | None)
         dt = datetime.strptime(request.group("ts"), "%d/%b/%Y:%H:%M:%S %z")
     except ValueError:
         return None
-    if (start_utc is not None and dt < start_utc) or (end_utc is not None and dt > end_utc):
+    if not in_range(dt, start_utc, end_utc):
         return None
 
     member = MEMBER_RE.search(line)
     name = member.group(1).strip() if member else ""
     if name in ("", "-"):
         name = "Unknown"
-    action = request.group("action")
+    return make_entry(dt, name, request.group("action"))
+
+
+def in_range(dt: datetime, start_utc: datetime | None, end_utc: datetime | None) -> bool:
+    return (start_utc is None or dt >= start_utc) and (end_utc is None or dt <= end_utc)
+
+
+def make_entry(dt: datetime, name: str, action: str) -> dict:
     timestamp = dt.astimezone(PACIFIC_TZ).strftime("%Y-%m-%d %I:%M:%S %p %Z")
     return {
         "timestamp_pst": timestamp,

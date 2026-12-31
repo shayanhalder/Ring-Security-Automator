@@ -452,7 +452,13 @@
       color: var(--status-arrived);
     }
 
-    .log-action[data-action="left"] {
+    .log-action[data-action="disarmed"] {
+      color: var(--status-disarmed);
+    }
+
+    .log-action[data-action="left"],
+    .log-action[data-action="armed away"],
+    .log-action[data-action="armed home"] {
       color: var(--status-armed);
     }
 
@@ -808,7 +814,7 @@
       function renderLogEntries(entries) {
         logsList.textContent = "";
         if (!Array.isArray(entries) || entries.length === 0) {
-          showLogsMessage("No /arrived or /left calls in this time window.", false);
+          showLogsMessage("No activity in this time window.", false);
           return;
         }
 
@@ -871,7 +877,7 @@
           if (payload.server_day_ago_pst) serverDayAgoPst = payload.server_day_ago_pst;
 
           const count = typeof payload.count === "number" ? payload.count : 0;
-          logsMeta.textContent = count + (count === 1 ? " call" : " calls");
+          logsMeta.textContent = count + (count === 1 ? " entry" : " entries");
           renderLogEntries(payload.entries || []);
         } catch (_err) {
           if (reqId !== logsRequestCounter) return;

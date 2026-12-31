@@ -8,6 +8,7 @@ import time
 from camera_client import PiCameraClient
 from config import configure_logging, get_port
 from overlay import FrameStream, Overlay
+from ring_log import RingStatusLog
 from security_controller import SecurityController
 from security_manager import SecurityManager
 from security_types import AuthorizedMembers
@@ -52,6 +53,7 @@ def parse_members(people: list[str]) -> list[AuthorizedMembers]:
 def process_frame(camera, pipeline, security, overlay, stream):
     frame = camera.get_frame()
     if frame is None:
+        security.get_status()  # keep logging Ring changes while the camera is down
         return
     faces = pipeline.process(frame)
     for face in faces:
@@ -68,14 +70,17 @@ def main():
 
     members_home = parse_members(args.people)
     logger.info(f"Home at startup: {[member.name for member in members_home]}")
-    security = SecurityManager(SecurityController(test_mode=args.test), members_home=members_home)
+    ring_log = RingStatusLog()
+    security = SecurityManager(
+        SecurityController(test_mode=args.test), members_home=members_home, on_status=ring_log.record
+    )
 
     logger.info("Loading computer vision models on server...")
     pipeline = FacePipeline()
     logger.info("Models loaded successfully")
 
     camera, overlay, stream = PiCameraClient(), Overlay(), FrameStream()
-    app = create_app(security, stream)
+    app = create_app(security, stream, ring_log)
     threading.Thread(
         target=lambda: app.run(host='0.0.0.0', port=port, threaded=True), daemon=True
     ).start()
