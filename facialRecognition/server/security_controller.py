@@ -1,5 +1,5 @@
 import requests
-from setup import SecurityStatus
+from security_types import SecurityStatus
 
 REQUEST_TIMEOUT = 30
 

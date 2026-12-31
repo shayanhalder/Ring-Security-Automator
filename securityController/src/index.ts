@@ -222,7 +222,6 @@ app.listen(port, async () => {
     console.log(`Server is running on port ${port}`);
 
     console.log('Email:', email);
-    console.log('Password:', password);
     console.log('Login URL:', loginURL);
     console.log('Account Dashboard URL:', accountDashboardURL);
 

@@ -452,7 +452,13 @@
       color: var(--status-arrived);
     }
 
-    .log-action[data-action="left"] {
+    .log-action[data-action="disarmed"] {
+      color: var(--status-disarmed);
+    }
+
+    .log-action[data-action="left"],
+    .log-action[data-action="armed away"],
+    .log-action[data-action="armed home"] {
       color: var(--status-armed);
     }
 
@@ -717,10 +723,10 @@
         errorBanner.textContent = "";
 
         try {
-          const response = await fetch("/api/member-state", {
+          const response = await fetch("/api/member-state/" + (nextHome ? "arrived" : "left"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ name: memberId, is_home: nextHome })
+            body: JSON.stringify({ name: memberId })
           });
 
           if (!response.ok) {
@@ -808,7 +814,7 @@
       function renderLogEntries(entries) {
         logsList.textContent = "";
         if (!Array.isArray(entries) || entries.length === 0) {
-          showLogsMessage("No /arrived or /left calls in this time window.", false);
+          showLogsMessage("No activity in this time window.", false);
           return;
         }
 
@@ -835,6 +841,9 @@
           li.appendChild(nameSpan);
           li.appendChild(document.createTextNode(" "));
           li.appendChild(actionSpan);
+          if (item.note) {
+            li.appendChild(document.createTextNode(" (" + item.note + ")"));
+          }
           fragment.appendChild(li);
         }
 
@@ -871,7 +880,7 @@
           if (payload.server_day_ago_pst) serverDayAgoPst = payload.server_day_ago_pst;
 
           const count = typeof payload.count === "number" ? payload.count : 0;
-          logsMeta.textContent = count + (count === 1 ? " call" : " calls");
+          logsMeta.textContent = count + (count === 1 ? " entry" : " entries");
           renderLogEntries(payload.entries || []);
         } catch (_err) {
           if (reqId !== logsRequestCounter) return;
