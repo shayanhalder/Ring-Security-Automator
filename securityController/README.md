@@ -11,6 +11,24 @@ Playwright-based service that arms/disarms Ring Alarm via HTTP API.
 
 Or from the repo root: `./run.sh`
 
+## iMessage OTP (optional)
+
+Reads Ring's SMS code from Messages on this Mac, so login needs no reply from you. If no code arrives in time, login falls back to Twilio, OpenClaw or stdin, as configured below.
+
+1. Sign in to Messages on this Mac with the same Apple Account as your iPhone, and stay logged in to the desktop (locking the screen is fine).
+2. On the iPhone, turn on this Mac under Settings → Apps → Messages → Text Message Forwarding.
+3. Install the reader: `brew install steipete/tap/imsg`
+4. Give the process that starts the server Full Disk Access. For SSH, use System Settings → General → Sharing → Remote Login → "Allow full disk access for remote users".
+5. Update `.env`:
+
+```
+ENABLE_IMESSAGE_OTP=true
+IMESSAGE_OTP_TIMEOUT_MS=90000   # how long to wait before falling back
+RING_OTP_SENDER=                # optional: only accept codes from this sender
+```
+
+Only messages received after the password is submitted that contain the word "Ring" and a 6-digit code are used.
+
 ## Twilio OTP (optional)
 
 When Ring requires a one-time code at login, the server can text your phone and wait for your reply instead of prompting on stdin.

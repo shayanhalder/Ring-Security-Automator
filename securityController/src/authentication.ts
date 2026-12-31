@@ -1,5 +1,6 @@
 import type { Page } from 'playwright';
 import readline from 'readline';
+import { isImessageOtpEnabled, waitForRingOtp } from './imessageOtpService';
 import { isTwilioOtpEnabled, requestOtpCode } from './twilioOtpService';
 import { isOpenClawWebhookEnabled, notifyOpenClawOtpPrompt } from './openclawOtpWebhook';
 
@@ -17,7 +18,15 @@ async function promptOtpFromStdin(): Promise<string> {
     });
 }
 
-async function resolveOtpCode(): Promise<string> {
+async function resolveOtpCode(requestedAt: Date): Promise<string> {
+    if (isImessageOtpEnabled()) {
+        try {
+            return await waitForRingOtp(requestedAt);
+        } catch (error) {
+            console.warn('[OTP] Could not read the code from Messages, falling back:', error);
+        }
+    }
+
     if (isTwilioOtpEnabled()) {
         return requestOtpCode();
     }
@@ -55,6 +64,7 @@ export async function login(page: Page, email: string, password: string, loginUR
     await passwordInput.fill(password);
     
     await submitButton.waitFor();
+    const otpRequestedAt = new Date(); // Ring texts the code once the password is submitted
     await submitButton.click(); // "continue" button to go to one-time code page
 
     await new Promise(resolve => setTimeout(resolve, 4000));
@@ -104,7 +114,7 @@ export async function login(page: Page, email: string, password: string, loginUR
         return;
     }
 
-    const code = await resolveOtpCode();
+    const code = await resolveOtpCode(otpRequestedAt);
     await onetimecodeInput.fill(code);
 
     await staySignedInCheckbox.waitFor();
