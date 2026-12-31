@@ -2,6 +2,7 @@
 import threading
 import time
 import unittest
+from unittest.mock import patch
 
 from security_manager import SecurityManager
 from security_types import AuthorizedMembers as M, SecurityStatus as S
@@ -57,6 +58,7 @@ class SecurityManagerTest(unittest.TestCase):
     def make(self, status, home=()):
         self.ctl = FakeController(status)
         self.mgr = SecurityManager(self.ctl, members_home=home, arm_delay=DELAY)
+        self.mgr.refresh_status()
 
     def assertSettles(self, status, calls):
         self.assertTrue(wait_until(lambda: self.ctl.calls == calls and self.mgr._active is None),
@@ -138,12 +140,57 @@ class SecurityManagerTest(unittest.TestCase):
 
         def newer_read():
             self.ctl.status = S.DISARMED
-            self.mgr.get_status()
+            self.mgr.refresh_status()
             self.ctl.status = S.AWAY  # what the older, slower read returns
 
         self.ctl.on_status = newer_read
-        self.mgr.get_status()
+        self.mgr.refresh_status()
         self.assertEqual(seen, [S.DISARMED])
+        self.assertEqual(self.mgr.get_status(), S.DISARMED)
+
+    def test_frame_loop_never_waits_for_a_slow_ring(self):
+        self.make(S.DISARMED)
+        reading, release = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+        self.ctl.on_status = lambda: (reading.set(), release.wait(5))
+        self.mgr.start_polling()
+        self.assertTrue(reading.wait(3))
+        start = time.monotonic()
+        self.mgr.face_recognized("SHAYAN")
+        self.assertEqual(self.mgr.snapshot().status, S.DISARMED)
+        self.assertLess(time.monotonic() - start, 0.5)
+
+    def test_polling_reports_outside_changes(self):
+        seen = []
+        self.make(S.DISARMED)
+        self.mgr._on_status = seen.append
+        with patch("security_manager.STATUS_POLL_INTERVAL", 0.01):
+            self.mgr.start_polling()
+            self.ctl.status = S.HOME
+            self.assertTrue(wait_until(lambda: S.HOME in seen))
+            self.assertEqual(self.mgr.get_status(), S.HOME)
+
+    def test_arrival_uses_a_fresh_status(self):
+        self.make(S.DISARMED)
+        self.ctl.status = S.AWAY  # armed in the Ring app since the last poll
+        self.mgr.set_member_home(M.SHAYAN, True)
+        self.assertSettles(S.DISARMED, [S.DISARMED])
+
+    def test_face_right_after_a_disarm_does_not_disarm_again(self):
+        self.make(S.AWAY)
+        self.mgr.face_recognized("SHAYAN")
+        for _ in range(100):
+            time.sleep(0.001)
+            self.mgr.face_recognized("SHAYAN")
+        self.assertSettles(S.DISARMED, [S.DISARMED])
+
+    def test_failed_disarm_is_retried_for_the_next_face(self):
+        self.make(S.AWAY)
+        self.ctl.fail_next = True
+        self.mgr.face_recognized("SHAYAN")
+        self.assertTrue(wait_until(lambda: self.mgr._active is None))
+        self.mgr.face_recognized("SHAYAN")
+        self.assertSettles(S.DISARMED, [S.DISARMED, S.DISARMED])
 
     def test_face_without_countdown_does_not_start_one(self):
         self.make(S.DISARMED)

@@ -53,7 +53,6 @@ def parse_members(people: list[str]) -> list[AuthorizedMembers]:
 def process_frame(camera, pipeline, security, overlay, stream):
     frame = camera.get_frame()
     if frame is None:
-        security.get_status()  # keep logging Ring changes while the camera is down
         return
     faces = pipeline.process(frame)
     for face in faces:
@@ -74,6 +73,7 @@ def main():
     security = SecurityManager(
         SecurityController(test_mode=args.test), members_home=members_home, on_status=ring_log.record
     )
+    security.start_polling()
 
     logger.info("Loading computer vision models on server...")
     pipeline = FacePipeline()
