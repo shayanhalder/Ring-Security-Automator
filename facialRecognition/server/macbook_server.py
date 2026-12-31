@@ -7,8 +7,8 @@ import time
 
 from camera_client import PiCameraClient
 from config import configure_logging, get_port
-from event_log import ManualOverrideLog, RingStatusLog
 from overlay import FrameStream, Overlay
+from ring_log import RingStatusLog
 from security_controller import SecurityController
 from security_manager import SecurityManager
 from security_types import AuthorizedMembers
@@ -80,7 +80,7 @@ def main():
     logger.info("Models loaded successfully")
 
     camera, overlay, stream = PiCameraClient(), Overlay(), FrameStream()
-    app = create_app(security, stream, ring_log, ManualOverrideLog())
+    app = create_app(security, stream, ring_log)
     threading.Thread(
         target=lambda: app.run(host='0.0.0.0', port=port, threaded=True), daemon=True
     ).start()

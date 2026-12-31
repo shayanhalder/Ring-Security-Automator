@@ -6,8 +6,8 @@ from flask import Flask, Response, jsonify, make_response, render_template, requ
 
 from activity_log import parse_pacific_datetime, read_activity_logs
 from config import PACIFIC_TZ
-from event_log import ManualOverrideLog, RingStatusLog
 from overlay import FrameStream
+from ring_log import RingStatusLog
 from security_manager import SecurityManager
 from security_types import STATUS_DISPLAY, AuthorizedMembers
 
@@ -55,12 +55,7 @@ def parse_log_range(args, now_utc: datetime) -> tuple[datetime | None, datetime 
     raise ValueError('Invalid filter mode')
 
 
-def create_app(
-    security: SecurityManager,
-    stream: FrameStream,
-    ring_log: RingStatusLog,
-    override_log: ManualOverrideLog,
-) -> Flask:
+def create_app(security: SecurityManager, stream: FrameStream, ring_log: RingStatusLog) -> Flask:
     app = Flask(__name__)
 
     def dashboard_state() -> dict:
@@ -76,14 +71,18 @@ def create_app(
             ],
         }
 
-    def report_presence(is_home: bool):
+    def set_presence(is_home: bool, source: str, respond):
+        """Update the member named in the request body.
+
+        nginx logs the URL and the X-Ring-Member header, and the activity log is read from there.
+        """
         member = find_member(json_body().get('name'))
         if member is None:
             return 'error: unauthorized member', 401
-        logger.info(f"[{member.name}] {'Arrived' if is_home else 'Left'}")
+        logger.info(f"[{member.name}] {'Arrived' if is_home else 'Left'} ({source})")
         security.set_member_home(member, is_home)
-        resp = make_response("ok", 200)
-        resp.headers["X-Ring-Member"] = member.value.title()  # nginx logs this for the activity log
+        resp = make_response(respond())
+        resp.headers["X-Ring-Member"] = member.value.title()
         return resp
 
     @app.after_request
@@ -100,20 +99,9 @@ def create_app(
     def api_state():
         return jsonify(dashboard_state())
 
-    @app.post('/api/member-state')
-    def api_member_state():
-        payload = json_body()
-        name, is_home = payload.get('name'), payload.get('is_home')
-        if not isinstance(name, str) or not isinstance(is_home, bool):
-            return jsonify({'error': 'name (string) and is_home (boolean) are required'}), 400
-        member = find_member(name)
-        if member is None:
-            return jsonify({'error': 'unauthorized member'}), 400
-
-        logger.info(f"[{member.value}] Manually set to {'Home' if is_home else 'Away'}")
-        override_log.record(member, is_home)  # first, so it's listed before any Ring change it causes
-        security.set_member_home(member, is_home)
-        return jsonify(dashboard_state())
+    @app.post('/api/member-state/<any(arrived, left):action>')
+    def api_member_state(action):
+        return set_presence(action == 'arrived', 'manual override', lambda: jsonify(dashboard_state()))
 
     @app.get('/api/activity-logs')
     def api_activity_logs():
@@ -123,11 +111,7 @@ def create_app(
         except ValueError as e:
             return jsonify({'error': str(e)}), 400
 
-        entries = (
-            ring_log.read(start_utc, end_utc)
-            + override_log.read(start_utc, end_utc)
-            + read_activity_logs(start_utc, end_utc)
-        )
+        entries = ring_log.read(start_utc, end_utc) + read_activity_logs(start_utc, end_utc)
         entries.sort(key=lambda entry: entry['epoch_ms'], reverse=True)
         day_ago = now_utc - timedelta(hours=24)
         return jsonify({
@@ -143,10 +127,10 @@ def create_app(
 
     @app.post('/arrived')
     def arrived():
-        return report_presence(True)
+        return set_presence(True, 'phone', lambda: 'ok')
 
     @app.post('/left')
     def left():
-        return report_presence(False)
+        return set_presence(False, 'phone', lambda: 'ok')
 
     return app

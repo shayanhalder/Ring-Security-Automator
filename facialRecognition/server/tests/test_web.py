@@ -7,8 +7,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 from activity_log import read_activity_logs
-from event_log import ManualOverrideLog, RingStatusLog
 from overlay import FrameStream
+from ring_log import RingStatusLog
 from security_controller import SecurityController
 from security_manager import SecurityManager
 from security_types import AuthorizedMembers as M, SecurityStatus as S
@@ -22,10 +22,7 @@ class WebTest(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.ring_log_path = Path(tmp.name) / "logs" / "ring.jsonl"
         self.ring_log = RingStatusLog(self.ring_log_path)
-        self.override_log = ManualOverrideLog(Path(tmp.name) / "logs" / "overrides.jsonl")
-        self.client = create_app(
-            self.security, FrameStream(), self.ring_log, self.override_log
-        ).test_client()
+        self.client = create_app(self.security, FrameStream(), self.ring_log).test_client()
 
     def tearDown(self):
         with self.security._lock:
@@ -49,15 +46,17 @@ class WebTest(unittest.TestCase):
 
     def test_unknown_or_malformed_members_are_rejected(self):
         for body in ({'name': 'nobody'}, {'name': 5}, {}, [], None):
-            for path in ('/arrived', '/left'):
+            for path in ('/arrived', '/left', '/api/member-state/arrived'):
                 self.assertEqual(self.client.post(path, json=body).status_code, 401)
 
-    def test_member_state(self):
-        resp = self.client.post('/api/member-state', json={'name': 'SOHINI', 'is_home': True})
+    def test_manual_override(self):
+        resp = self.client.post('/api/member-state/arrived', json={'name': 'SOHINI'})
         self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.headers['X-Ring-Member'], 'Sohini')
         self.assertIn({'id': 'SOHINI', 'name': 'Sohini', 'is_home': True}, resp.json['members'])
-        for body in ({'name': 'SOHINI'}, {'name': 'nobody', 'is_home': True}, {'is_home': True}):
-            self.assertEqual(self.client.post('/api/member-state', json=body).status_code, 400)
+        self.client.post('/api/member-state/left', json={'name': 'SOHINI'})
+        self.assertFalse(self.is_home(M.SOHINI))
+        self.assertEqual(self.client.post('/api/member-state/x', json={'name': 'SOHINI'}).status_code, 404)
 
     def test_dashboard_renders_uncached(self):
         resp = self.client.get('/')
@@ -94,29 +93,23 @@ class WebTest(unittest.TestCase):
         self.assertEqual(body['count'], 3)
         self.assertEqual(body['entries'][1]['formatted'], '[2026-12-30 11:00:00 AM PST] Ring armed away')
 
-    def test_only_dashboard_changes_are_logged_as_manual_overrides(self):
-        self.client.post('/api/member-state', json={'name': 'SOHINI', 'is_home': True})
-        self.client.post('/api/member-state', json={'name': 'SOHINI', 'is_home': False})
-        self.client.post('/api/member-state', json={'name': 'nobody', 'is_home': True})
-        self.client.post('/arrived', json={'name': 'shayan'})
-        with patch('web.read_activity_logs', return_value=[]):
-            entries = self.client.get('/api/activity-logs').json['entries']
-        self.assertEqual([e['formatted'].split('] ')[1] for e in entries],
-                         ['Sohini left (manual override)', 'Sohini arrived (manual override)'])
-
     def test_activity_log_parsing(self):
         line = '1.1.1.1 - - [{}] "POST /{} HTTP/1.1" {} 2 "-" "-" member="{}"\n'
         with tempfile.NamedTemporaryFile('w', suffix='.log') as f:
             f.write(line.format('30/Dec/2026:10:00:00 -0800', 'left', 200, 'Shayan'))
             f.write(line.format('30/Dec/2026:11:00:00 -0800', 'arrived', 401, '-'))
             f.write(line.format('30/Dec/2026:12:00:00 -0800', 'arrived', 200, '-'))
+            f.write(line.format('30/Dec/2026:13:00:00 -0800', 'api/member-state/left', 200, 'Sohini'))
+            f.write(line.format('30/Dec/2026:14:00:00 -0800', 'api/member-state', 200, '-'))  # old URL
             f.flush()
             entries = read_activity_logs(path=f.name)
             self.assertEqual([(e['name'], e['action']) for e in entries],
-                             [('Unknown', 'arrived'), ('Shayan', 'left')])
-            self.assertEqual(entries[1]['timestamp_pst'], '2026-12-30 10:00:00 AM PST')
+                             [('Sohini', 'left'), ('Unknown', 'arrived'), ('Shayan', 'left')])
+            self.assertEqual(entries[0]['formatted'],
+                             '[2026-12-30 01:00:00 PM PST] Sohini left (manual override)')
+            self.assertEqual(entries[2]['formatted'], '[2026-12-30 10:00:00 AM PST] Shayan left')
             noon = datetime(2026, 12, 30, 19, tzinfo=timezone.utc)
-            self.assertEqual(len(read_activity_logs(start_utc=noon, path=f.name)), 1)
+            self.assertEqual(len(read_activity_logs(start_utc=noon, path=f.name)), 2)
 
 
 if __name__ == "__main__":

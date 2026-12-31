@@ -1,4 +1,4 @@
-"""Reads member arrivals and departures from the nginx access log."""
+"""Reads member arrivals and departures, reported by phones or set manually, from the nginx log."""
 import logging
 import os
 import re
@@ -9,7 +9,7 @@ from config import NGINX_ACCESS_LOG_PATH, PACIFIC_TZ
 logger = logging.getLogger(__name__)
 
 ACTIVITY_REQUEST_RE = re.compile(
-    r'\[(?P<ts>[^\]]+)\]\s+"POST /(?P<action>arrived|left)\s+HTTP/[^"]+"\s+(?P<status>\d{3})\b'
+    r'\[(?P<ts>[^\]]+)\]\s+"POST /(?P<manual>api/member-state/)?(?P<action>arrived|left)\s+HTTP/[^"]+"\s+(?P<status>\d{3})\b'
 )
 MEMBER_RE = re.compile(r'\bmember="([^"]*)"\s*$')
 
@@ -19,7 +19,7 @@ def read_activity_logs(
     end_utc: datetime | None = None,
     path: str = NGINX_ACCESS_LOG_PATH,
 ) -> list[dict]:
-    """Return successful /arrived and /left requests in the time range, newest first."""
+    """Return successful arrivals and departures in the time range, newest first."""
     if not os.path.exists(path):
         return []
 
@@ -40,8 +40,6 @@ def read_activity_logs(
 
 
 def _parse_line(line: str, start_utc: datetime | None, end_utc: datetime | None) -> dict | None:
-    if "POST /arrived " not in line and "POST /left " not in line:
-        return None
     request = ACTIVITY_REQUEST_RE.search(line)
     if not request or request.group("status") != "200":
         return None
@@ -57,7 +55,7 @@ def _parse_line(line: str, start_utc: datetime | None, end_utc: datetime | None)
     name = member.group(1).strip() if member else ""
     if name in ("", "-"):
         name = "Unknown"
-    return make_entry(dt, name, request.group("action"))
+    return make_entry(dt, name, request.group("action"), "manual override" if request.group("manual") else "")
 
 
 def in_range(dt: datetime, start_utc: datetime | None, end_utc: datetime | None) -> bool:

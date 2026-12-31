@@ -723,10 +723,10 @@
         errorBanner.textContent = "";
 
         try {
-          const response = await fetch("/api/member-state", {
+          const response = await fetch("/api/member-state/" + (nextHome ? "arrived" : "left"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ name: memberId, is_home: nextHome })
+            body: JSON.stringify({ name: memberId })
           });
 
           if (!response.ok) {
