@@ -17,13 +17,6 @@ Arguments are passed on to the server:
 | `-f` | Log the frame rate |
 | `--force-test-otp` | Ignore the saved Ring session at startup, to test the login and one-time code |
 
-## Moving from the TypeScript controller
-
-1. Stop both old servers.
-2. Copy the settings from `securityController/.env` into `facialRecognition/.env`, except `OPENCLAW_TMUX_TARGET`: the server now finds its own tmux pane.
-3. Copy `securityController/session.json` to `facialRecognition/session.json` to stay logged in.
-4. Run `./run.sh`. It also removes the old cron job that restarted the browser.
-
 ## How Ring is controlled
 
 - The browser runs on its own thread. `RingClient` is the only way in, and is safe to call from any thread.
