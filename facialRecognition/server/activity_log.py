@@ -2,7 +2,7 @@
 import logging
 import os
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from config import NGINX_ACCESS_LOG_PATH, PACIFIC_TZ
 
@@ -12,6 +12,9 @@ ACTIVITY_REQUEST_RE = re.compile(
     r'\[(?P<ts>[^\]]+)\]\s+"POST /(?P<manual>api/member-state/)?(?P<action>arrived|left)\s+HTTP/[^"]+"\s+(?P<status>\d{3})\b'
 )
 MEMBER_RE = re.compile(r'\bmember="([^"]*)"\s*$')
+
+# Phones report an arrival twice: on entering the area around home and on joining the home wifi.
+DUPLICATE_ARRIVAL_WINDOW = timedelta(minutes=5)
 
 
 def read_activity_logs(
@@ -27,19 +30,44 @@ def read_activity_logs(
     try:
         with open(path, "r", encoding="utf-8", errors="replace") as fh:
             for line in fh:
-                entry = _parse_line(line, start_utc, end_utc)
+                entry = _parse_line(line)
                 if entry is not None:
                     entries.append(entry)
     except OSError as exc:
         logger.warning(f"Failed reading nginx access log: {exc}")
         return []
 
-    entries.reverse()  # the sort is stable, so entries in the same second stay newest first
-    entries.sort(key=lambda item: item["epoch_ms"], reverse=True)
+    entries.sort(key=lambda item: item["epoch_ms"])
+    # Filter by time last, so a duplicate stays hidden when the first arrival is just out of range.
+    entries = [
+        entry for entry in _drop_duplicate_arrivals(entries)
+        if in_range(datetime.fromtimestamp(entry["epoch_ms"] / 1000, timezone.utc), start_utc, end_utc)
+    ]
+    entries.reverse()
     return entries
 
 
-def _parse_line(line: str, start_utc: datetime | None, end_utc: datetime | None) -> dict | None:
+def _drop_duplicate_arrivals(entries: list[dict]) -> list[dict]:
+    """Keep only the first of a member's repeated phone arrivals. Expects entries oldest first."""
+    window_ms = DUPLICATE_ARRIVAL_WINDOW.total_seconds() * 1000
+    kept = []
+    last_by_name = {}  # each member's last kept entry, so leaving in between separates two arrivals
+    for entry in entries:
+        last = last_by_name.get(entry["name"])
+        if (
+            last is not None
+            and entry["name"] != "Unknown"  # could be two different people
+            and entry["action"] == last["action"] == "arrived"
+            and not entry["note"] and not last["note"]  # manual overrides are always shown
+            and entry["epoch_ms"] - last["epoch_ms"] <= window_ms
+        ):
+            continue
+        kept.append(entry)
+        last_by_name[entry["name"]] = entry
+    return kept
+
+
+def _parse_line(line: str) -> dict | None:
     request = ACTIVITY_REQUEST_RE.search(line)
     if not request or request.group("status") != "200":
         return None
@@ -47,8 +75,6 @@ def _parse_line(line: str, start_utc: datetime | None, end_utc: datetime | None)
     try:
         dt = datetime.strptime(request.group("ts"), "%d/%b/%Y:%H:%M:%S %z")
     except ValueError:
-        return None
-    if not in_range(dt, start_utc, end_utc):
         return None
 
     member = MEMBER_RE.search(line)

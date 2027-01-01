@@ -112,6 +112,38 @@ class WebTest(unittest.TestCase):
             noon = datetime(2026, 12, 30, 19, tzinfo=timezone.utc)
             self.assertEqual(len(read_activity_logs(start_utc=noon, path=f.name)), 2)
 
+    def test_activity_log_drops_duplicate_arrivals(self):
+        line = '1.1.1.1 - - [30/Dec/2026:{} -0800] "POST /{} HTTP/1.1" 200 2 "-" "-" member="{}"\n'
+        manual = 'api/member-state/arrived'
+        cases = [
+            ('within 5 minutes', [('10:00:00', 'arrived', 'Shayan'), ('10:05:00', 'arrived', 'Shayan')], ['10:00:00']),
+            ('too far apart', [('10:00:00', 'arrived', 'Shayan'), ('10:05:01', 'arrived', 'Shayan')],
+             ['10:05:01', '10:00:00']),
+            ('someone else in between',
+             [('10:00:00', 'arrived', 'Shayan'), ('10:01:00', 'arrived', 'Sohini'), ('10:02:00', 'arrived', 'Shayan')],
+             ['10:01:00', '10:00:00']),
+            ('left in between',
+             [('10:00:00', 'arrived', 'Shayan'), ('10:01:00', 'left', 'Shayan'), ('10:02:00', 'arrived', 'Shayan')],
+             ['10:02:00', '10:01:00', '10:00:00']),
+            ('manual override', [('10:00:00', 'arrived', 'Shayan'), ('10:01:00', manual, 'Shayan')],
+             ['10:01:00', '10:00:00']),
+            ('unknown member', [('10:00:00', 'arrived', '-'), ('10:01:00', 'arrived', '-')],
+             ['10:01:00', '10:00:00']),
+        ]
+        for label, requests, expected in cases:
+            with self.subTest(label), tempfile.NamedTemporaryFile('w', suffix='.log') as f:
+                f.writelines(line.format(*r) for r in requests)
+                f.flush()
+                times = [e['timestamp_pst'].split()[1] for e in read_activity_logs(path=f.name)]
+                self.assertEqual(times, expected)
+
+        # the first arrival is just before the range: its duplicate must not show up in its place
+        with tempfile.NamedTemporaryFile('w', suffix='.log') as f:
+            f.writelines(line.format(t, 'arrived', 'Shayan') for t in ('10:00:00', '10:02:00'))
+            f.flush()
+            start = datetime(2026, 12, 30, 18, 1, tzinfo=timezone.utc)
+            self.assertEqual(read_activity_logs(start_utc=start, path=f.name), [])
+
 
 if __name__ == "__main__":
     unittest.main()
