@@ -1,7 +1,9 @@
 """Server settings from the environment, and logging setup."""
 import logging
 import os
+from dataclasses import dataclass, field
 from datetime import datetime
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
@@ -17,6 +19,24 @@ def get_port() -> int:
     if not port:
         raise ValueError("PORT environment variable is not set")
     return int(port)
+
+
+@dataclass(frozen=True)
+class RingSettings:
+    email: str
+    password: str = field(repr=False)
+    login_url: str
+    dashboard_url: str
+    headless: bool = False
+    session_path: Path = Path(__file__).parent.parent / "session.json"  # saved login cookies
+
+    @classmethod
+    def from_env(cls) -> "RingSettings":
+        names = ("EMAIL", "PASSWORD", "LOGIN_URL", "ACCOUNT_DASHBOARD_URL")
+        missing = [name for name in names if not os.getenv(name)]
+        if missing:
+            raise ValueError(f"Missing Ring settings in facialRecognition/.env: {', '.join(missing)}")
+        return cls(*(os.environ[name] for name in names), headless=os.getenv("HEADLESS_MODE") == "true")
 
 
 class PacificFormatter(logging.Formatter):

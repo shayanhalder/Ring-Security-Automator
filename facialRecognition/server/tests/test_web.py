@@ -17,7 +17,7 @@ from web import create_app
 
 class WebTest(unittest.TestCase):
     def setUp(self):
-        self.security = SecurityManager(SecurityController(test_mode=True), members_home=[M.SHAYAN])
+        self.security = SecurityManager(SecurityController(), members_home=[M.SHAYAN])
         self.security.refresh_status()
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

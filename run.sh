@@ -1,25 +1,35 @@
-#!bin/bash
+#!/bin/bash
+# Installs dependencies and starts the server in tmux. Arguments go to macbook_server.py,
+# e.g. ./run.sh -p shayan sohini
+set -euo pipefail
 
-FORCE_TEST_OTP=""
-for arg in "$@"; do
-  if [ "$arg" = "--force-test-otp" ]; then
-    FORCE_TEST_OTP="--force-test-otp"
-  fi
-done
+SESSION="ring-security"
+cd "$(dirname "$0")/facialRecognition/server"
 
-cd securityController
-npm install
-npm run build
+if tmux has-session -t "=$SESSION" 2>/dev/null; then
+  echo "tmux session '$SESSION' already exists. Stop the server and close it first." >&2
+  exit 1
+fi
 
-tmux new-session -d "ring-server"
-tmux send-keys "npm run start -- ${FORCE_TEST_OTP}" C-m
+# The old TypeScript controller would control the same alarm.
+if lsof -nP -iTCP:3000 -sTCP:LISTEN >/dev/null 2>&1; then
+  echo "Something is still listening on port 3000, probably the old securityController. Stop it first." >&2
+  exit 1
+fi
 
-# Add the cron job for restarting the browser at 3:15 AM daily
-CRON_JOB="15 3 * * * /usr/bin/curl -X POST http://localhost:3000/restart-browser >/tmp/ring-restart.log 2>&1"
-( crontab -l 2>/dev/null | grep -F -q "$CRON_JOB" ) || ( crontab -l 2>/dev/null; echo "$CRON_JOB" ) | crontab -
+../venv/bin/python -m pip install -r requirements.txt
+../venv/bin/python -m playwright install chromium
 
-cd ../facialRecognition/server
-source ../venv/bin/activate
-pip install -r requirements.txt
-tmux new-session -d "facial-recognition"
-tmux send-keys "../venv/bin/python macbook_server.py" C-m
+# Browser restarts are scheduled inside the server now, so remove the old cron job.
+OLD_JOB="http://localhost:3000/restart-browser"
+if crontab -l 2>/dev/null | grep -Fq "$OLD_JOB"; then
+  { crontab -l | grep -Fv "$OLD_JOB" || true; } | crontab -
+fi
+
+COMMAND="../venv/bin/python macbook_server.py"
+if [ "$#" -gt 0 ]; then
+  COMMAND+="$(printf ' %q' "$@")"
+fi
+tmux new-session -d -s "$SESSION" -c "$PWD"
+tmux send-keys -t "$SESSION" "$COMMAND" C-m
+echo "Started. View it with: tmux attach -t $SESSION"

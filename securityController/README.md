@@ -1,5 +1,7 @@
 # Ring Security Controller
 
+> **Replaced** by the Python version in [`facialRecognition/server/ring`](../facialRecognition/README.md). `run.sh` no longer starts this one. It stays here as a fallback until the Python version has been tested against Ring. Never run both at once.
+
 Playwright-based service that arms/disarms Ring Alarm via HTTP API.
 
 ## Setup
@@ -8,8 +10,6 @@ Playwright-based service that arms/disarms Ring Alarm via HTTP API.
 2. Install dependencies: `npm install`
 3. Build: `npm run build`
 4. Start: `npm run start`
-
-Or from the repo root: `./run.sh`
 
 ## iMessage OTP (optional)
 
@@ -93,7 +93,7 @@ OTP is only needed when `session.json` expires, not on every arm/disarm.
 Use `--force-test-otp` to skip loading `session.json` without deleting it:
 
 ```bash
-./run.sh --force-test-otp
+npm run start -- --force-test-otp
 ```
 
 This starts Chromium with a fresh context, forces the login flow, and refreshes `session.json` after success. If login fails, restart without the flag to use the previous session.
@@ -117,4 +117,4 @@ All endpoints return JSON: `{ "success": true|false, "message": "..." }`.
 |------|-------------|
 | `--force-test-otp` | Skip loading `session.json` on startup (test login/OTP) |
 
-Pass via `./run.sh --force-test-otp` or `npm run start -- --force-test-otp`.
+Pass via `npm run start -- --force-test-otp`.

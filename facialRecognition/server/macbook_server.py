@@ -6,8 +6,9 @@ import threading
 import time
 
 from camera_client import PiCameraClient
-from config import configure_logging, get_port
+from config import RingSettings, configure_logging, get_port
 from overlay import FrameStream, Overlay
+from ring.client import RingClient
 from ring_log import RingStatusLog
 from security_controller import SecurityController
 from security_manager import SecurityManager
@@ -27,6 +28,8 @@ def parse_args():
     parser.add_argument("-t", "--test", action="store_true",
                         help="don't actually arm or disarm security")
     parser.add_argument("-f", "--fps", action="store_true", help="log the effective frame rate")
+    parser.add_argument("--force-test-otp", action="store_true",
+                        help="ignore the saved Ring session, to test the login and one-time code")
     return parser.parse_args()
 
 
@@ -70,8 +73,12 @@ def main():
     members_home = parse_members(args.people)
     logger.info(f"Home at startup: {[member.name for member in members_home]}")
     ring_log = RingStatusLog()
+    ring = None
+    if not args.test:
+        ring = RingClient(RingSettings.from_env())
+        ring.start(use_saved_session=not args.force_test_otp)
     security = SecurityManager(
-        SecurityController(test_mode=args.test), members_home=members_home, on_status=ring_log.record
+        SecurityController(ring), members_home=members_home, on_status=ring_log.record
     )
     security.start_polling()
 
