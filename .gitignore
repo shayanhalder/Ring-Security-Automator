@@ -25,7 +25,6 @@ logs/
 session.json
 
 # Python
-# facialRecognition/
 known_faces/
 venv/
 env/

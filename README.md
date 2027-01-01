@@ -20,7 +20,7 @@ Arguments are passed on to the server:
 ## How Ring is controlled
 
 - The browser runs on its own thread. `RingClient` is the only way in, and is safe to call from any thread.
-- Login cookies are saved in `facialRecognition/session.json`. Ring asks for a one-time code when they expire. To see when that is, run `venv/bin/python server/tools/cookies_expiry.py`.
+- Login cookies are saved in `session.json`. Ring asks for a one-time code when they expire. To see when that is, run `venv/bin/python server/tools/cookies_expiry.py`.
 - The dashboard tab reloads every 30 minutes, except from 11 PM to 7 AM Pacific. The browser restarts at 3:15 AM Pacific.
 - If Ring could not be opened at startup, restart the server to try again. Otherwise it retries at 3:15 AM.
 - After a login, `server/logs/ring-login.png` shows the page that followed the password.

@@ -4,7 +4,7 @@
 set -euo pipefail
 
 SESSION="ring-security"
-cd "$(dirname "$0")/facialRecognition/server"
+cd "$(dirname "$0")/server"
 
 if tmux has-session -t "=$SESSION" 2>/dev/null; then
   echo "tmux session '$SESSION' already exists. Stop the server and close it first." >&2

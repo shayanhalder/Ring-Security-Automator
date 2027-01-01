@@ -35,7 +35,7 @@ class RingSettings:
         names = ("EMAIL", "PASSWORD", "LOGIN_URL", "ACCOUNT_DASHBOARD_URL")
         missing = [name for name in names if not os.getenv(name)]
         if missing:
-            raise ValueError(f"Missing Ring settings in facialRecognition/.env: {', '.join(missing)}")
+            raise ValueError(f"Missing Ring settings in .env: {', '.join(missing)}")
         return cls(*(os.environ[name] for name in names), headless=os.getenv("HEADLESS_MODE") == "true")
 
 
