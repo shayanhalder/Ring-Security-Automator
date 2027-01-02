@@ -54,7 +54,7 @@ Reads Ring's SMS from Messages on this Mac, so you don't need to do anything. If
 1. Sign in to Messages on this Mac with the same Apple Account as your iPhone, and stay logged in to the desktop (locking the screen is fine).
 2. On the iPhone, turn on this Mac under Settings → Apps → Messages → Text Message Forwarding.
 3. Install the reader: `brew install steipete/tap/imsg`
-4. Give Python Full Disk Access, because it runs the service. In System Settings → Privacy & Security → Full Disk Access, click +, press Cmd+Shift+G, and paste the path this prints: `venv/bin/python -c "import sys, pathlib; print(pathlib.Path(sys.base_prefix) / 'Resources/Python.app')"`. This applies to every script run by that Python from launchd. Repeat it after Homebrew updates Python.
+4. Give Python Full Disk Access, because it runs the service. In System Settings → Privacy & Security → Full Disk Access, turn on `python3.14`. If it isn't listed, click +, press Cmd+Shift+G, and paste the path this prints: `realpath venv/bin/python`. This applies to every script run by that Python from launchd. Repeat it after Homebrew updates Python.
 5. Set `ENABLE_IMESSAGE_OTP=true`. To only accept codes from one sender, set `RING_OTP_SENDER`.
 
 ### Twilio
