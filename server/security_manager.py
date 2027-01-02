@@ -11,6 +11,7 @@ logger = logging.getLogger(__name__)
 
 ARM_DELAY = 10
 STATUS_POLL_INTERVAL = 1.0
+OWN_CHANGE_WINDOW = 120.0  # how long Ring may take to show a change we made, e.g. after the exit delay
 
 
 @dataclass(frozen=True)
@@ -35,9 +36,10 @@ class SecurityManager:
     """
 
     def __init__(self, controller, members_home=(), arm_delay: float = ARM_DELAY,
-                 on_status: Callable[[SecurityStatus], None] | None = None):
+                 on_status: Callable[[SecurityStatus, bool], None] | None = None):
         self._controller = controller
-        self._on_status = on_status  # called with every status read from Ring, in order (not in test mode)
+        # Called with every status read from Ring, in order, and whether this server caused it (not in test mode)
+        self._on_status = on_status
         self._arm_delay = arm_delay
         self._lock = threading.RLock()
         self._home = {member: member in members_home for member in AuthorizedMembers}
@@ -47,6 +49,8 @@ class SecurityManager:
 
         self._active: _Change | None = None  # change being applied right now
         self._queued: _Change | None = None  # latest change requested in the meantime
+
+        self._own_change: tuple[SecurityStatus, float] | None = None  # our change Ring hasn't shown yet, and its deadline
 
         self._status = SecurityStatus.UNKNOWN  # last known status
         self._reads_started = 0
@@ -130,9 +134,23 @@ class SecurityManager:
             if status is not None and read_id > self._last_read_used:
                 self._last_read_used = read_id
                 self._status = status
+                by_server = self._is_own_change(status)
                 if self._on_status and not self._controller.test_mode:
-                    self._on_status(status)
+                    self._on_status(status, by_server)
             return self._status
+
+    def _is_own_change(self, status: SecurityStatus) -> bool:
+        """Whether this status is the result of our last change. Call with the lock held."""
+        if self._own_change is None:
+            return False
+        target, deadline = self._own_change
+        if time.monotonic() > deadline:
+            self._own_change = None
+            return False
+        if status != target:
+            return False
+        self._own_change = None  # if Ring switches to it again later, that wasn't us
+        return True
 
     # --- presence ---
 
@@ -221,6 +239,8 @@ class SecurityManager:
 
             with self._lock:
                 self._last_read_used = self._reads_started  # reads begun before now are outdated
+                # Even if it failed: a change that timed out can still go through.
+                self._own_change = (change.target, time.monotonic() + OWN_CHANGE_WINDOW)
                 if success:
                     self._status = change.target
                 more_to_do = self._queued is not None

@@ -136,7 +136,7 @@ class SecurityManagerTest(unittest.TestCase):
     def test_reports_status_reads_but_not_overtaken_ones(self):
         seen = []
         self.make(S.AWAY)
-        self.mgr._on_status = seen.append
+        self.mgr._on_status = lambda status, by_server: seen.append(status)
 
         def newer_read():
             self.ctl.status = S.DISARMED
@@ -163,12 +163,72 @@ class SecurityManagerTest(unittest.TestCase):
     def test_polling_reports_outside_changes(self):
         seen = []
         self.make(S.DISARMED)
-        self.mgr._on_status = seen.append
+        self.mgr._on_status = lambda status, by_server: seen.append(status)
         with patch("security_manager.STATUS_POLL_INTERVAL", 0.01):
             self.mgr.start_polling()
             self.ctl.status = S.HOME
             self.assertTrue(wait_until(lambda: S.HOME in seen))
             self.assertEqual(self.mgr.get_status(), S.HOME)
+
+    def record_changes(self):
+        """Collect (status, by_server) each time the status differs from the last one, like the Ring log."""
+        changes = []
+
+        def on_status(status, by_server):
+            if status != S.UNKNOWN and (not changes or changes[-1][0] != status):
+                changes.append((status, by_server))
+
+        self.mgr._on_status = on_status
+        self.mgr.refresh_status()
+        return changes
+
+    def app_sets(self, status):
+        self.ctl.status = status
+        self.mgr.refresh_status()
+
+    def test_tells_own_changes_from_ring_app_changes(self):
+        self.make(S.DISARMED)
+        changes = self.record_changes()
+        self.app_sets(S.AWAY)
+        self.mgr.set_member_home(M.SHAYAN, True)
+        self.assertSettles(S.DISARMED, [S.DISARMED])
+        self.app_sets(S.AWAY)
+        self.app_sets(S.DISARMED)  # the same status we set just before, but not by us
+        self.assertEqual(changes[1:], [(S.AWAY, False), (S.DISARMED, True), (S.AWAY, False), (S.DISARMED, False)])
+
+    def test_own_change_that_ring_shows_late(self):
+        self.make(S.DISARMED, [M.SHAYAN])
+        changes = self.record_changes()
+        self.start_blocked_arm()
+
+        def exit_delay():
+            self.ctl.status = S.UNKNOWN
+
+        self.ctl.on_status = exit_delay
+        self.ctl.release.set()
+        self.assertTrue(wait_until(lambda: self.mgr._active is None))
+        self.app_sets(S.AWAY)
+        self.assertEqual(changes[1:], [(S.AWAY, True)])
+
+    def test_failed_change_that_still_goes_through_is_our_own(self):
+        self.make(S.AWAY)
+        changes = self.record_changes()
+        self.ctl.fail_next = True
+        self.mgr.face_recognized("SHAYAN")
+        self.assertTrue(wait_until(lambda: self.mgr._active is None))
+        self.app_sets(S.DISARMED)
+        self.assertEqual(changes[1:], [(S.DISARMED, True)])
+
+    def test_old_failed_change_is_not_credited_for_a_later_app_change(self):
+        self.make(S.AWAY)
+        changes = self.record_changes()
+        self.ctl.fail_next = True
+        with patch("security_manager.OWN_CHANGE_WINDOW", 0.01):
+            self.mgr.face_recognized("SHAYAN")
+            self.assertTrue(wait_until(lambda: self.mgr._active is None))
+        time.sleep(0.02)
+        self.app_sets(S.DISARMED)
+        self.assertEqual(changes[1:], [(S.DISARMED, False)])
 
     def test_arrival_uses_a_fresh_status(self):
         self.make(S.DISARMED)

@@ -74,13 +74,26 @@ class WebTest(unittest.TestCase):
 
     def test_ring_log_keeps_only_changes_across_restarts(self):
         for status in (S.DISARMED, S.DISARMED, S.UNKNOWN, S.DISARMED, S.AWAY):
-            self.ring_log.record(status)
+            self.ring_log.record(status, by_server=True)
         with open(self.ring_log_path, "a") as f:
             f.write('{"epoch_ms": 17\n')  # damaged line
         restarted = RingStatusLog(self.ring_log_path)
-        restarted.record(S.AWAY)
-        restarted.record(S.HOME)
+        restarted.record(S.AWAY, by_server=False)
+        restarted.record(S.HOME, by_server=True)
         self.assertEqual([e['action'] for e in restarted.read()], ['armed home', 'armed away', 'disarmed'])
+
+    def test_ring_log_marks_changes_made_outside_the_server(self):
+        self.ring_log_path.parent.mkdir()
+        self.ring_log_path.write_text('{"epoch_ms": 1798844970180, "status": "Away"}\n')  # from before by_server
+        log = RingStatusLog(self.ring_log_path)
+        log.record(S.DISARMED, by_server=True)
+        log.record(S.AWAY, by_server=False)
+        self.assertEqual([e['note'] for e in log.read()], ['manual override', '', ''])
+        self.assertTrue(log.read()[0]['formatted'].endswith('Ring armed away (manual override)'))
+
+    def test_first_status_in_a_new_ring_log_is_not_marked(self):
+        self.ring_log.record(S.DISARMED, by_server=False)
+        self.assertEqual(self.ring_log.read()[0]['note'], '')
 
     def test_activity_log_merges_ring_changes_by_time(self):
         def ms(hour):

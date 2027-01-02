@@ -15,7 +15,11 @@ RING_LOG_PATH = Path(__file__).parent / "logs" / "ring_status.jsonl"
 
 
 class RingStatusLog:
-    """Append-only file with one JSON line per status change."""
+    """Append-only file with one JSON line per status change.
+
+    `by_server` is false for changes made outside this server, such as in the Ring app. It's missing
+    when that isn't known: in older lines, and in the first line of a new log.
+    """
 
     def __init__(self, path: Path = RING_LOG_PATH):
         self._path = path
@@ -24,15 +28,18 @@ class RingStatusLog:
         changes = self._load()
         self._last = changes[-1][1] if changes else None
 
-    def record(self, status: SecurityStatus):
+    def record(self, status: SecurityStatus, by_server: bool):
         """Save the status if it differs from the last one."""
         if status == SecurityStatus.UNKNOWN:
             return
         with self._lock:
             if status == self._last:
                 return
+            row = {"epoch_ms": int(time.time() * 1000), "status": status.value}
+            if self._last is not None:
+                row["by_server"] = by_server
             self._last = status
-            line = json.dumps({"epoch_ms": int(time.time() * 1000), "status": status.value})
+            line = json.dumps(row)
             try:
                 self._path.parent.mkdir(parents=True, exist_ok=True)
                 with open(self._path, "a", encoding="utf-8") as fh:
@@ -45,12 +52,12 @@ class RingStatusLog:
         with self._lock:
             changes = self._load()
         return [
-            make_entry(dt, "Ring", STATUS_DISPLAY[status].lower())
-            for dt, status in reversed(changes)
+            make_entry(dt, "Ring", STATUS_DISPLAY[status].lower(), "manual override" if by_server is False else "")
+            for dt, status, by_server in reversed(changes)
             if in_range(dt, start_utc, end_utc)
         ]
 
-    def _load(self) -> list[tuple[datetime, SecurityStatus]]:
+    def _load(self) -> list[tuple[datetime, SecurityStatus, bool | None]]:
         changes = []
         try:
             with open(self._path, encoding="utf-8", errors="replace") as fh:
@@ -58,7 +65,7 @@ class RingStatusLog:
                     try:
                         row = json.loads(line)
                         dt = datetime.fromtimestamp(row["epoch_ms"] / 1000, timezone.utc)
-                        changes.append((dt, SecurityStatus(row["status"])))
+                        changes.append((dt, SecurityStatus(row["status"]), row.get("by_server")))
                     except (ValueError, KeyError, TypeError):
                         continue  # e.g. a line cut short by a power loss
         except FileNotFoundError:
