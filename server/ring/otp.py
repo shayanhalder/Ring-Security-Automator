@@ -1,4 +1,4 @@
-"""Gets Ring's one-time login code: from Messages, Twilio, or stdin. Every function here blocks."""
+"""Gets Ring's one-time login code: from Messages, Twilio, or `./service.sh code`. Every function here blocks."""
 import json
 import logging
 import os
@@ -6,8 +6,11 @@ import re
 import subprocess
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import requests
+
+from config import LOG_DIR
 
 logger = logging.getLogger(__name__)
 
@@ -16,6 +19,10 @@ IMSG_COMMAND_TIMEOUT = 10
 RECENT_CHAT_LIMIT = 20
 TIMESTAMP_SLACK = timedelta(seconds=2)  # carrier timestamps can be rounded down to the second
 OPENCLAW_TIMEOUT = 5
+MANUAL_POLL_INTERVAL = 1.0
+
+MANUAL_CODE_PATH = LOG_DIR / "ring-code"  # written by `./service.sh code`
+SERVICE_SCRIPT = Path(__file__).parents[2] / "service.sh"
 
 SIX_DIGITS = re.compile(r"\b([0-9]{6})\b")
 
@@ -48,13 +55,29 @@ def get_otp_code(requested_at: datetime) -> str:
     if _enabled("ENABLE_TWILIO_OTP"):
         return request_code_by_sms()
 
+    MANUAL_CODE_PATH.unlink(missing_ok=True)  # an old code
     if _enabled("ENABLE_OPENCLAW_WEBHOOK") and _env("OPENCLAW_WEBHOOK_TOKEN"):
         try:
             notify_openclaw()
         except Exception as e:
-            logger.warning(f"[OTP] Failed to notify OpenClaw, waiting for manual input: {e}")
+            logger.warning(f"[OTP] Failed to notify OpenClaw, waiting for a manual code: {e}")
 
-    return input("Enter your one-time code: ").strip()
+    return wait_for_manual_code()
+
+
+def wait_for_manual_code() -> str:
+    logger.warning(f"[OTP] Ring needs a one-time code. Run: {SERVICE_SCRIPT} code 123456")
+    while True:
+        try:
+            code = MANUAL_CODE_PATH.read_text().strip()
+        except FileNotFoundError:
+            time.sleep(MANUAL_POLL_INTERVAL)
+            continue
+        MANUAL_CODE_PATH.unlink()
+        if re.fullmatch(r"[0-9]{6}", code):
+            logger.info("[OTP] Received one-time code")
+            return code
+        logger.warning("[OTP] Ignored a code that isn't 6 digits")
 
 
 # --- Messages on this Mac ---
@@ -149,19 +172,17 @@ def request_code_by_sms() -> str:
 # --- OpenClaw ---
 
 def notify_openclaw():
-    """Ask OpenClaw to get the code over Discord and type it into this process's tmux pane."""
-    # tmux sets TMUX_PANE to the pane this server runs in
-    tmux_target = _env("OPENCLAW_TMUX_TARGET") or _env("TMUX_PANE", "ring-security:0.0")
+    """Ask OpenClaw to get the code over Discord and pass it to `./service.sh code`."""
     discord_user_id = _env("OPENCLAW_DISCORD_USER_ID")
     target_hint = 'kind: "direct"' + (f' and target: "user:{discord_user_id}"' if discord_user_id else "")
 
     message = " ".join([
-        f'The Ring security server is waiting for a 6-digit one-time code on stdin in tmux pane "{tmux_target}".',
+        "The Ring security server is waiting for a 6-digit one-time code.",
         f'Find the Discord DM conversation ({target_hint}) using conversations_list({{ channel: "discord" }}), '
         "then send a short DM asking for the 6-digit Ring OTP via conversations_send "
         "(do not call conversations_turn) and end this turn with NO_REPLY.",
         "Once the user replies in this DM with the 6-digit code, validate it strictly matches 6 digits and "
-        f'send it to stdin via: tmux send-keys -t "{tmux_target}" "<CODE>" C-m.',
+        f'pass it to the server by running: "{SERVICE_SCRIPT}" code <CODE>',
         "Do not echo passwords or tokens.",
     ])
     response = requests.post(

@@ -23,6 +23,11 @@ logs/
 
 # Saved Ring login
 session.json
+session.tmp
+
+# Who is home
+presence.json
+presence.tmp
 
 # Python
 known_faces/

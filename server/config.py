@@ -1,8 +1,10 @@
 """Server settings from the environment, and logging setup."""
 import logging
 import os
+import sys
 from dataclasses import dataclass, field
 from datetime import datetime
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -10,6 +12,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
+LOG_DIR = Path(__file__).parent / "logs"
 PACIFIC_TZ = ZoneInfo("America/Los_Angeles")
 NGINX_ACCESS_LOG_PATH = os.getenv("NGINX_ACCESS_LOG_PATH", "/opt/homebrew/var/log/nginx/access.log")
 
@@ -48,6 +51,12 @@ class PacificFormatter(logging.Formatter):
 
 
 def configure_logging():
-    logging.basicConfig(level=logging.INFO)
+    """Log to the terminal, or to logs/server.log when running as a service."""
+    if sys.stderr.isatty():
+        handler = logging.StreamHandler()
+    else:
+        LOG_DIR.mkdir(exist_ok=True)
+        handler = RotatingFileHandler(LOG_DIR / "server.log", maxBytes=5_000_000, backupCount=3, encoding="utf-8")
+    logging.basicConfig(level=logging.INFO, handlers=[handler])
     for handler in logging.getLogger().handlers:
         handler.setFormatter(PacificFormatter('%(asctime)s [%(levelname)s] %(message)s'))

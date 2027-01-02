@@ -8,6 +8,7 @@ import time
 from camera_client import PiCameraClient
 from config import RingSettings, configure_logging, get_port
 from overlay import FrameStream, Overlay
+from presence import load_presence, save_presence
 from ring.client import RingClient
 from ring_log import RingStatusLog
 from security_controller import SecurityController
@@ -23,8 +24,8 @@ FPS_LOG_INTERVAL = 10.0
 
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("-p", "--people", nargs="*", default=[], metavar="NAME",
-                        help="members who are home at startup")
+    parser.add_argument("-p", "--people", nargs="*", metavar="NAME",
+                        help="members who are home at startup (default: whoever was home last time)")
     parser.add_argument("-t", "--test", action="store_true",
                         help="don't actually arm or disarm security")
     parser.add_argument("-f", "--fps", action="store_true", help="log the effective frame rate")
@@ -70,15 +71,17 @@ def main():
     configure_logging()
     port = get_port()
 
-    members_home = parse_members(args.people)
+    members_home = load_presence() if args.people is None else parse_members(args.people)
     logger.info(f"Home at startup: {[member.name for member in members_home]}")
     ring_log = RingStatusLog()
     ring = None
     if not args.test:
+        save_presence(members_home)
         ring = RingClient(RingSettings.from_env())
         ring.start(use_saved_session=not args.force_test_otp)
     security = SecurityManager(
-        SecurityController(ring), members_home=members_home, on_status=ring_log.record
+        SecurityController(ring), members_home=members_home, on_status=ring_log.record,
+        on_presence=None if args.test else save_presence
     )
     security.start_polling()
 

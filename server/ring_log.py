@@ -7,11 +7,12 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from activity_log import in_range, make_entry
+from config import LOG_DIR
 from security_types import STATUS_DISPLAY, SecurityStatus
 
 logger = logging.getLogger(__name__)
 
-RING_LOG_PATH = Path(__file__).parent / "logs" / "ring_status.jsonl"
+RING_LOG_PATH = LOG_DIR / "ring_status.jsonl"
 
 
 class RingStatusLog:

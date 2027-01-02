@@ -87,8 +87,11 @@ class RingDashboard:
 
     async def save_session(self):
         if not is_sign_in_page(self._page):
-            await self._page.context.storage_state(path=self._settings.session_path)
-            self._settings.session_path.chmod(0o600)  # it holds login cookies
+            path = self._settings.session_path
+            temp_path = path.with_suffix(".tmp")
+            temp_path.touch(mode=0o600)  # it holds login cookies
+            await self._page.context.storage_state(path=temp_path)
+            temp_path.replace(path)  # so stopping the server can't leave half a file
 
     # --- helpers ---
 

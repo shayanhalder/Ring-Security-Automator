@@ -4,17 +4,16 @@ import concurrent.futures
 import logging
 import threading
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Literal
 
 from playwright.async_api import Page, TimeoutError as PlaywrightTimeout
 
-from config import RingSettings
+from config import LOG_DIR, RingSettings
 from ring.otp import get_otp_code
 
 logger = logging.getLogger(__name__)
 
-SCREENSHOT_PATH = Path(__file__).parent.parent / "logs" / "ring-login.png"
+SCREENSHOT_PATH = LOG_DIR / "ring-login.png"
 
 SIGN_IN_URL = "ring.com/users/sign_in"
 VERIFY_IFRAME = 'iframe[title="Verify your account"]'
@@ -29,7 +28,7 @@ ReloginPrompt = Literal["sign_in", "verify_iframe"]
 
 
 async def run_in_daemon_thread(func, *args):
-    """Like asyncio.to_thread, but a call stuck waiting for input can't stop the server from exiting."""
+    """Like asyncio.to_thread, but a call still waiting for a code can't stop the server from exiting."""
     future = concurrent.futures.Future()
 
     def run():

@@ -1,9 +1,12 @@
 """Run from server/: ../venv/bin/python -m unittest"""
+import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
+from presence import load_presence, save_presence
 from security_manager import SecurityManager
 from security_types import AuthorizedMembers as M, SecurityStatus as S
 
@@ -235,6 +238,25 @@ class SecurityManagerTest(unittest.TestCase):
         self.ctl.status = S.AWAY  # armed in the Ring app since the last poll
         self.mgr.set_member_home(M.SHAYAN, True)
         self.assertSettles(S.DISARMED, [S.DISARMED])
+
+    def test_reports_who_is_home_when_it_changes(self):
+        self.make(S.AWAY, [M.SOHINI])
+        saved = []
+        self.mgr._on_presence = saved.append
+        self.mgr.face_recognized("SHAYAN")
+        self.assertTrue(wait_until(lambda: saved))
+        self.mgr.set_member_home(M.SHAYAN, True)  # no change
+        self.mgr.set_member_home(M.SOHINI, False)
+        self.assertEqual(saved, [[M.SHAYAN, M.SOHINI], [M.SHAYAN]])
+
+    def test_presence_file(self):
+        with tempfile.TemporaryDirectory() as folder, self.assertLogs("presence"):
+            path = Path(folder) / "presence.json"
+            self.assertEqual(load_presence(path), [])
+            save_presence([M.SHAYAN, M.SOHINI], path)
+            self.assertEqual(load_presence(path), [M.SHAYAN, M.SOHINI])
+            path.write_text("{")
+            self.assertEqual(load_presence(path), [])
 
     def test_face_right_after_a_disarm_does_not_disarm_again(self):
         self.make(S.AWAY)

@@ -226,6 +226,20 @@ class RingClientTest(unittest.TestCase):
             thread.join(20)
         self.assertEqual(results, [S.DISARMED] * 8)
 
+    def test_opens_once_the_network_is_back(self):
+        online = self.settings
+        offline = RingSettings(online.email, online.password, online.login_url, "http://127.0.0.1:1/dashboard",
+                               headless=True, session_path=online.session_path)
+        self.ring._settings = offline
+        with patch("ring.client.OFFLINE_RETRY_DELAY", 0.5), self.assertLogs("ring.client", "WARNING") as logs:
+            controller = self.start()
+            deadline = time.monotonic() + 10
+            while not logs.output and time.monotonic() < deadline:
+                time.sleep(0.05)
+            self.ring._settings = online
+            self.assertEqual(controller.get_security_status(), S.DISARMED)
+        self.assertIn("Could not reach Ring", logs.output[0])
+
     def test_reloads_and_restarts(self):
         with patch("ring.client.RELOAD_INTERVAL", 0.2), patch("ring.client.is_reload_paused", return_value=False), \
                 self.assertLogs("ring.client", "INFO") as logs, \
@@ -287,11 +301,21 @@ class OtpTest(unittest.TestCase):
             client.return_value.messages.list.return_value = [reply("999999", "outbound-api"), reply("it's 444444")]
             self.assertEqual(otp.request_code_by_sms(), "444444")
 
-    def test_openclaw_targets_this_pane(self):
-        with patch.dict(os.environ, {"TMUX_PANE": "%7", "OPENCLAW_TMUX_TARGET": ""}), \
-                patch("ring.otp.requests.post") as post:
+    def test_openclaw_is_told_how_to_pass_on_the_code(self):
+        with patch("ring.otp.requests.post") as post:
             otp.notify_openclaw()
-        self.assertIn('tmux send-keys -t "%7"', post.call_args.kwargs["json"]["message"])
+        self.assertIn('/service.sh" code <CODE>', post.call_args.kwargs["json"]["message"])
+        self.assertTrue(os.access(otp.SERVICE_SCRIPT, os.X_OK))
+
+    def test_manual_code_ignores_old_and_invalid_ones(self):
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "code"
+        path.write_text("111111")  # left over from an earlier login
+        later = ["12345", "555555\n"]
+        disabled = dict.fromkeys(("ENABLE_IMESSAGE_OTP", "ENABLE_TWILIO_OTP", "ENABLE_OPENCLAW_WEBHOOK"), "false")
+        with patch.dict(os.environ, disabled), patch("ring.otp.MANUAL_CODE_PATH", path), \
+                patch("ring.otp.time.sleep", side_effect=lambda _: path.write_text(later.pop(0))):
+            self.assertEqual(otp.get_otp_code(self.now), "555555")
+        self.assertFalse(path.exists())
 
 
 if __name__ == "__main__":

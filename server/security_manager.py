@@ -36,10 +36,12 @@ class SecurityManager:
     """
 
     def __init__(self, controller, members_home=(), arm_delay: float = ARM_DELAY,
-                 on_status: Callable[[SecurityStatus, bool], None] | None = None):
+                 on_status: Callable[[SecurityStatus, bool], None] | None = None,
+                 on_presence: Callable[[list[AuthorizedMembers]], None] | None = None):
         self._controller = controller
         # Called with every status read from Ring, in order, and whether this server caused it (not in test mode)
         self._on_status = on_status
+        self._on_presence = on_presence  # called with everyone who is home, when that changes
         self._arm_delay = arm_delay
         self._lock = threading.RLock()
         self._home = {member: member in members_home for member in AuthorizedMembers}
@@ -77,7 +79,7 @@ class SecurityManager:
             member = AuthorizedMembers.__members__.get(name)
             if member is not None:
                 with self._lock:
-                    self._home[member] = True
+                    self._set_home(member, True)
 
         with self._lock:
             if self._expected_status(self._status) == SecurityStatus.AWAY:
@@ -156,7 +158,7 @@ class SecurityManager:
 
     def _member_arrived(self, member: AuthorizedMembers):
         with self._lock:
-            self._home[member] = True
+            self._set_home(member, True)
             self._cancel_arm_timer()
 
         status = self.refresh_status()
@@ -167,7 +169,7 @@ class SecurityManager:
 
     def _member_left(self, member: AuthorizedMembers):
         with self._lock:
-            self._home[member] = False
+            self._set_home(member, False)
             if self._anyone_home():
                 return
 
@@ -175,6 +177,13 @@ class SecurityManager:
         with self._lock:
             if not self._anyone_home() and self._expected_status(status) != SecurityStatus.AWAY:
                 self._start_arm_timer()
+
+    def _set_home(self, member: AuthorizedMembers, is_home: bool):
+        """Call with the lock held."""
+        if self._home[member] != is_home:
+            self._home[member] = is_home
+            if self._on_presence:
+                self._on_presence([m for m, home in self._home.items() if home])
 
     def _anyone_home(self) -> bool:
         return any(self._home.values())

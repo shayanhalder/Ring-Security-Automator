@@ -5,7 +5,7 @@ import logging
 import threading
 from datetime import datetime, timedelta
 
-from playwright.async_api import Browser, Playwright, async_playwright
+from playwright.async_api import Browser, Error as PlaywrightError, Playwright, async_playwright
 
 from config import PACIFIC_TZ, RingSettings
 from ring.dashboard import RingDashboard
@@ -19,6 +19,7 @@ STATUS_TIMEOUT = 30.0
 CHANGE_TIMEOUT = 120.0  # a change may have to log in again first
 PAGE_LOAD_DELAY = 4.0
 RELOAD_INTERVAL = 30 * 60
+OFFLINE_RETRY_DELAY = 30.0
 
 # Pacific time
 RELOAD_PAUSE_START_HOUR = 23
@@ -115,10 +116,23 @@ class RingClient:
     async def _first_open(self, use_saved_session: bool):
         async with self._page_lock:
             try:
-                await self._open_browser(use_saved_session)
+                await self._open_browser_once_online(use_saved_session)
                 logger.info("Ring dashboard is open")
             except Exception:
                 logger.exception("Failed to open Ring")
+
+    async def _open_browser_once_online(self, use_saved_session: bool = True):
+        """Keep trying while there's no network, e.g. when the Mac has just started."""
+        while True:
+            try:
+                return await self._open_browser(use_saved_session)
+            except PlaywrightError as e:
+                # Don't retry anything else: every login attempt may make Ring text another code.
+                if "net::ERR_" not in e.message:
+                    raise
+                logger.warning(f"Could not reach Ring, trying again in {OFFLINE_RETRY_DELAY:g}s: "
+                               f"{e.message.splitlines()[0]}")
+            await asyncio.sleep(OFFLINE_RETRY_DELAY)
 
     async def _open_browser(self, use_saved_session: bool = True):
         settings = self._settings
@@ -175,7 +189,7 @@ class RingClient:
                     await self._close_browser()
                 except Exception:
                     logger.exception("Error closing the old Ring browser")
-                await self._open_browser()
+                await self._open_browser_once_online()
                 logger.info("Ring browser restarted")
             finally:
                 self._refreshing = False
